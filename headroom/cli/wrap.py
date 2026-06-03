@@ -2,6 +2,7 @@
 
 Usage:
     headroom wrap claude                    # Start proxy + context tool + claude
+    headroom wrap codebuddy                 # Start proxy + context tool + codebuddy
     headroom wrap copilot -- --model ...    # Start proxy + launch GitHub Copilot CLI
     headroom wrap codex                     # Start proxy + OpenAI Codex CLI
     headroom wrap aider                     # Start proxy + aider
@@ -49,6 +50,7 @@ from headroom.copilot_auth import (
 )
 from headroom.providers.aider import build_launch_env as _build_aider_launch_env
 from headroom.providers.claude import proxy_base_url as _claude_proxy_base_url
+from headroom.providers.codebuddy import proxy_base_url as _codebuddy_proxy_base_url
 from headroom.providers.codex import build_launch_env as _build_codex_launch_env
 from headroom.providers.codex.install import codex_uses_chatgpt_auth
 from headroom.providers.copilot import (
@@ -507,6 +509,69 @@ def _remove_claude_rtk_hooks(settings_path: Path | None = None) -> bool:
     """
 
     path = settings_path or (Path.home() / ".claude" / "settings.json")
+    if not path.exists():
+        return False
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+
+    hooks = payload.get("hooks")
+    if not isinstance(hooks, dict):
+        return False
+
+    changed = False
+    for event, entries in list(hooks.items()):
+        if not isinstance(entries, list):
+            continue
+        retained_entries: list[Any] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                retained_entries.append(entry)
+                continue
+            hook_items = entry.get("hooks")
+            if not isinstance(hook_items, list):
+                retained_entries.append(entry)
+                continue
+            retained_hooks = [
+                item
+                for item in hook_items
+                if not (
+                    isinstance(item, dict) and "rtk-rewrite" in str(item.get("command", "")).lower()
+                )
+            ]
+            if len(retained_hooks) != len(hook_items):
+                changed = True
+            if retained_hooks:
+                retained_entries.append({**entry, "hooks": retained_hooks})
+            elif len(retained_hooks) == len(hook_items):
+                retained_entries.append(entry)
+            else:
+                changed = True
+        if retained_entries:
+            hooks[event] = retained_entries
+        else:
+            del hooks[event]
+            changed = True
+
+    if not changed:
+        return False
+
+    if hooks:
+        payload["hooks"] = hooks
+    else:
+        payload.pop("hooks", None)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+def _remove_codebuddy_rtk_hooks(settings_path: Path | None = None) -> bool:
+    """Remove Headroom/rtk-managed CodeBuddy hook entries from settings.json."""
+
+    path = settings_path or (Path.home() / ".codebuddy" / "settings.json")
     if not path.exists():
         return False
 
@@ -2918,6 +2983,237 @@ def unwrap_claude(
 
     click.echo()
     click.echo("✓ Claude is no longer durably wrapped by Headroom.")
+    if not no_stop_proxy:
+        _echo_unwrap_proxy_stop_status(_stop_local_proxy_for_unwrap(port), port)
+    click.echo()
+
+
+# =============================================================================
+# CodeBuddy
+# =============================================================================
+
+
+@wrap.command(context_settings={"ignore_unknown_options": True})
+@click.option("--port", "-p", default=8787, type=int, help="Proxy port (default: 8787)")
+@click.option(
+    "--no-context-tool",
+    "--no-rtk",
+    "no_rtk",
+    is_flag=True,
+    help="Skip CLI context-tool setup",
+)
+@click.option(
+    "--no-mcp",
+    is_flag=True,
+    help="Skip headroom MCP server registration (compression markers will be unactionable)",
+)
+@click.option("--no-serena", is_flag=True, help="Skip Serena MCP server registration")
+@click.option("--no-proxy", is_flag=True, help="Skip proxy startup (use existing proxy)")
+@click.option(
+    "--learn", is_flag=True, help="Enable live traffic learning (patterns saved to MEMORY.md)"
+)
+@click.option("--memory", is_flag=True, help="Enable persistent cross-session memory")
+@click.option("--verbose", "-v", is_flag=True, help="Verbose output")
+@click.option("--prepare-only", is_flag=True, hidden=True)
+@click.argument("codebuddy_args", nargs=-1, type=click.UNPROCESSED)
+def codebuddy(
+    port: int,
+    no_rtk: bool,
+    no_mcp: bool,
+    no_serena: bool,
+    no_proxy: bool,
+    learn: bool,
+    memory: bool,
+    verbose: bool,
+    prepare_only: bool,
+    codebuddy_args: tuple,
+) -> None:
+    """Launch CodeBuddy through Headroom proxy.
+
+    \b
+    Sets ANTHROPIC_BASE_URL to route all Anthropic API calls through Headroom.
+    All unknown flags are passed through to codebuddy (e.g. --resume, --model).
+
+    \b
+    Examples:
+        headroom wrap codebuddy                    # Start everything
+        headroom wrap codebuddy --memory           # With persistent memory
+        headroom wrap codebuddy --resume <id>      # Resume a session
+        headroom wrap codebuddy --no-context-tool  # Skip CLI context-tool setup
+        headroom wrap codebuddy --no-mcp           # Skip MCP retrieve tool registration
+    """
+    if prepare_only:
+        if not no_rtk:
+            if _selected_context_tool() == _CONTEXT_TOOL_LEAN_CTX:
+                _setup_lean_ctx_agent("codebuddy", verbose=verbose)
+            else:
+                _prepare_wrap_rtk(verbose=verbose, label="CodeBuddy")
+        return
+
+    codebuddy_bin = shutil.which("codebuddy")
+    if not codebuddy_bin:
+        click.echo("Error: 'codebuddy' not found in PATH.")
+        click.echo("Install CodeBuddy first.")
+        raise SystemExit(1)
+
+    proxy_holder: list[subprocess.Popen | None] = [None]
+    cleanup = _make_cleanup(proxy_holder, port)
+    signal.signal(signal.SIGINT, _ignore_child_sigint)
+    signal.signal(signal.SIGTERM, cleanup)
+
+    # Memory sync BEFORE proxy startup
+    if memory:
+        try:
+            import subprocess as _sp
+
+            mem_dir = Path.cwd() / ".headroom"
+            mem_dir.mkdir(parents=True, exist_ok=True)
+            _sync_db = str(mem_dir / "memory.db")
+            _sync_user = os.environ.get("USER", os.environ.get("USERNAME", "default"))
+
+            click.echo(f"  Syncing memory (user={_sync_user})...")
+            sync_result = _sp.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "headroom.memory.sync",
+                    "--db",
+                    _sync_db,
+                    "--user",
+                    _sync_user,
+                    "--agent",
+                    "codebuddy",
+                    "--force",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if sync_result.returncode == 0 and sync_result.stdout.strip():
+                import json as _json
+
+                stats = _json.loads(sync_result.stdout.strip().split("\n")[-1])
+                imp, exp, ms = stats["imported"], stats["exported"], stats["ms"]
+                if imp or exp:
+                    click.echo(f"  Memory synced: {imp} imported, {exp} exported ({ms}ms)")
+                else:
+                    click.echo(f"  Memory: up to date ({ms}ms)")
+            elif sync_result.returncode != 0:
+                click.echo(f"  Warning: memory sync error: {sync_result.stderr[-200:]}")
+        except Exception as e:
+            click.echo(f"  Warning: memory sync failed: {e}")
+
+    try:
+        click.echo()
+        click.echo("  ╔═══════════════════════════════════════════════╗")
+        click.echo("  ║          HEADROOM WRAP: CODEBUDDY             ║")
+        click.echo("  ╚═══════════════════════════════════════════════╝")
+        click.echo()
+
+        proxy_holder[0] = _ensure_proxy(
+            port, no_proxy, learn=learn, memory=memory, agent_type="codebuddy"
+        )
+
+        if not no_rtk:
+            if _selected_context_tool() == _CONTEXT_TOOL_LEAN_CTX:
+                click.echo("  Setting up lean-ctx...")
+                _setup_lean_ctx_agent("codebuddy", verbose=verbose)
+            else:
+                click.echo("  Setting up rtk...")
+                _setup_rtk(verbose=verbose)
+        elif verbose:
+            click.echo("  Skipping CLI context tool (--no-context-tool)")
+
+        if not no_mcp:
+            from headroom.mcp_registry import CodeBuddyRegistrar
+
+            _setup_headroom_mcp(CodeBuddyRegistrar(), port, verbose=verbose)
+        elif verbose:
+            click.echo("  Skipping MCP retrieve tool (--no-mcp)")
+
+        if not no_serena:
+            from headroom.mcp_registry import CodeBuddyRegistrar
+
+            _setup_serena_mcp(CodeBuddyRegistrar(), context="codebuddy", verbose=verbose)
+        elif verbose:
+            click.echo("  Skipping Serena MCP (--no-serena)")
+
+        click.echo()
+        click.echo("  Launching CodeBuddy (API routed through Headroom)...")
+        click.echo(f"  CODEBUDDY_BASE_URL={_codebuddy_proxy_base_url(port)}")
+        if codebuddy_args:
+            click.echo(f"  Extra args: {' '.join(codebuddy_args)}")
+        _print_telemetry_notice()
+        click.echo()
+
+        env = os.environ.copy()
+        env["CODEBUDDY_BASE_URL"] = _codebuddy_proxy_base_url(port)
+
+        result = subprocess.run([codebuddy_bin, *codebuddy_args], env=env)
+        raise SystemExit(result.returncode)
+
+    except SystemExit:
+        raise
+    except Exception as e:
+        click.echo(f"  Error: {e}")
+        raise SystemExit(1) from e
+    finally:
+        cleanup()
+
+
+# =============================================================================
+# CodeBuddy (unwrap)
+# =============================================================================
+
+
+@unwrap.command("codebuddy")
+@click.option("--port", "-p", default=8787, type=int, help="Proxy port (default: 8787)")
+@click.option("--no-stop-proxy", is_flag=True, help="Do not stop the local Headroom proxy")
+@click.option("--keep-mcp", is_flag=True, help="Keep Headroom MCP registrations")
+@click.option("--keep-rtk", is_flag=True, help="Keep rtk CodeBuddy hooks")
+def unwrap_codebuddy(
+    port: int,
+    no_stop_proxy: bool,
+    keep_mcp: bool,
+    keep_rtk: bool,
+) -> None:
+    """Undo durable setup from ``headroom wrap codebuddy``."""
+    click.echo()
+    click.echo("  ╔═══════════════════════════════════════════════╗")
+    click.echo("  ║        HEADROOM UNWRAP: CODEBUDDY             ║")
+    click.echo("  ╚═══════════════════════════════════════════════╝")
+    click.echo()
+
+    if not keep_mcp:
+        from headroom.mcp_registry import CodeBuddyRegistrar
+
+        registrar = CodeBuddyRegistrar()
+        if registrar.detect():
+            removed_headroom = registrar.unregister_server("headroom")
+            serena_status = _remove_headroom_installed_serena_mcp(registrar)
+            if removed_headroom:
+                click.echo("  Removed Headroom MCP retrieve tool from CodeBuddy.")
+            else:
+                click.echo("  Headroom MCP retrieve tool was not registered in CodeBuddy.")
+            if serena_status == "removed":
+                click.echo("  Removed Headroom-installed Serena MCP server from CodeBuddy.")
+            elif serena_status == "failed":
+                click.echo("  Serena MCP server matched Headroom ledger but could not be removed.")
+        else:
+            click.echo("  CodeBuddy not detected; skipped MCP cleanup.")
+    else:
+        click.echo("  Kept CodeBuddy MCP registrations (--keep-mcp).")
+
+    if not keep_rtk:
+        if _remove_codebuddy_rtk_hooks():
+            click.echo("  Removed rtk CodeBuddy hook from settings.json.")
+        else:
+            click.echo("  No rtk CodeBuddy hook found in settings.json.")
+    else:
+        click.echo("  Kept rtk CodeBuddy hooks (--keep-rtk).")
+
+    click.echo()
+    click.echo("✓ CodeBuddy is no longer durably wrapped by Headroom.")
     if not no_stop_proxy:
         _echo_unwrap_proxy_stop_status(_stop_local_proxy_for_unwrap(port), port)
     click.echo()

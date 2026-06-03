@@ -193,6 +193,9 @@ headroom proxy --port 8787
 # Claude Code
 ANTHROPIC_BASE_URL=http://localhost:8787 claude
 
+# CodeBuddy
+CODEBUDDY_BASE_URL=http://localhost:8787 codebuddy
+
 # GitHub Copilot CLI
 headroom wrap copilot -- --model claude-sonnet-4-20250514
 

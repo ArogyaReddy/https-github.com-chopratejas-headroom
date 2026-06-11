@@ -1245,14 +1245,36 @@ def _inject_memory_mcp_config(db_path: str, user_id: str) -> None:
     config_dir = config_file.parent
 
     # Use forward slashes in TOML paths (works on all platforms, avoids
-    # backslash escaping issues on Windows)
-    python_bin = sys.executable.replace("\\", "/")
-    db_path_toml = db_path.replace("\\", "/")
+    # backslash escaping issues on Windows). Escape any embedded double-quotes
+    # so the interpolated values cannot break the TOML string literal.
+    def _toml_escape(value: str) -> str:
+        # Convert backslashes to forward slashes for cross-platform TOML paths,
+        # then escape characters that would break TOML basic-string literals.
+        import re as _re
+
+        value = value.replace("\\", "/")
+        value = value.replace('"', '\\"')
+        value = value.replace("\n", "\\n")
+        value = value.replace("\r", "\\r")
+        value = value.replace("\t", "\\t")
+        # Escape remaining ASCII control characters as \uXXXX.
+        value = _re.sub(
+            r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", lambda m: f"\\u{ord(m.group()):04x}", value
+        )
+        return value
+
+    python_bin = _toml_escape(sys.executable)
+    db_path_toml = _toml_escape(db_path)
+    # user_id comes from $USER / $USERNAME (or "default") — never trust it as a
+    # safe TOML literal. A username like `victim", inject = "x` would otherwise
+    # break out of the string and inject arbitrary TOML keys into Codex config
+    # (e.g. an attacker-controlled `command = "/path/to/evil"` MCP server).
+    user_id_toml = _toml_escape(user_id)
     mcp_section = (
         f"\n{_MEMORY_MCP_MARKER}\n"
         f"[mcp_servers.headroom_memory]\n"
         f'command = "{python_bin}"\n'
-        f'args = ["-m", "headroom.memory.mcp_server", "--db", "{db_path_toml}", "--user", "{user_id}"]\n'
+        f'args = ["-m", "headroom.memory.mcp_server", "--db", "{db_path_toml}", "--user", "{user_id_toml}"]\n'
         f"startup_timeout_sec = 30\n"
         f"tool_timeout_sec = 30\n"
         f"{_MEMORY_MCP_END}\n"

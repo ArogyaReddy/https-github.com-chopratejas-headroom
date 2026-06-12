@@ -3,6 +3,7 @@
 Usage:
     headroom wrap claude                    # Start proxy + context tool + claude
     headroom wrap codebuddy                 # Start proxy + context tool + codebuddy
+
     headroom wrap copilot -- --model ...    # Start proxy + launch GitHub Copilot CLI
     headroom wrap codex                     # Start proxy + OpenAI Codex CLI
     headroom wrap aider                     # Start proxy + aider
@@ -25,6 +26,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+
+# Default upstream API URL for CodeBuddy (Tencent SSO Copilot gateway).
+# Can be overridden via OPENAI_TARGET_API_URL environment variable.
+DEFAULT_CODEBUDDY_API_URL = "https://tencent.sso.copilot.tencent.com"
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -3110,8 +3115,13 @@ def codebuddy(
         click.echo("  ╚═══════════════════════════════════════════════╝")
         click.echo()
 
+        # CodeBuddy uses tencent.sso.copilot.tencent.com as upstream;
+        # allow OPENAI_TARGET_API_URL env var to override the default.
+        openai_api_url = os.environ.get("OPENAI_TARGET_API_URL", DEFAULT_CODEBUDDY_API_URL)
+
         proxy_holder[0] = _ensure_proxy(
-            port, no_proxy, learn=learn, memory=memory, agent_type="codebuddy"
+            port, no_proxy, learn=learn, memory=memory, agent_type="codebuddy",
+            openai_api_url=openai_api_url,
         )
 
         if not no_rtk:

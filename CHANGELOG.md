@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Features
 
+* **cli:** add `headroom doctor`, a read-only environment diagnostic. It reports Python runtime support, the native `headroom._core` extension, per-extra capability availability (`proxy`/`mcp`/`ml`/`code`/`memory`/`memory-stack`) with the exact `pip install 'headroom-ai[...]'` for each missing one, and the runnable CLI surfaces. Import-light (no optional modules imported) so it runs in a base-only install; `--json` for machine-readable output ([#842](https://github.com/chopratejas/headroom/issues/842)).
 * **proxy:** per-project savings breakdown on the dashboard for all wrapped agents — Claude Code, Codex, aider, Copilot, and Cursor ([#802](https://github.com/chopratejas/headroom/issues/802)). `headroom wrap claude`/`codex` tag requests with an `X-Headroom-Project` header (launch-directory name); `wrap aider`/`copilot`/`cursor` — whose clients cannot send custom headers — use a `/p/<name>` base-URL prefix the proxy strips. Savings are aggregated per project (persisted, schema v3 with transparent v2 migration), exposed as `savings.per_project` in `/stats` and `projects` in `/stats-history`, and shown in a Per-Project Savings dashboard table.
 
 ### Features

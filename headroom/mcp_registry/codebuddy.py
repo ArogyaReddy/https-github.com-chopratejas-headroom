@@ -1,6 +1,6 @@
 """CodeBuddy MCP registrar.
 
-CodeBuddy stores MCP server configuration in ``~/.codebuddy/.codebuddy.json``
+CodeBuddy stores MCP server configuration in ``~/.codebuddy/mcp.json``
 and ships a CLI (``codebuddy mcp add/remove/list/get``) that owns the file.
 This registrar prefers the CLI for writes when available, and reads the
 underlying JSON files directly for compare / ``get_server`` so it is robust
@@ -41,7 +41,7 @@ class CodeBuddyRegistrar(MCPRegistrar):
         """
         home = home_dir if home_dir is not None else Path.home()
         self._codebuddy_dir = home / ".codebuddy"
-        self._config = home / ".codebuddy" / ".codebuddy.json"
+        self._config = home / ".codebuddy" / "mcp.json"
         if codebuddy_cli is ...:
             self._codebuddy_cli = shutil.which("codebuddy")
         else:

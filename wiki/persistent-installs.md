@@ -98,7 +98,7 @@ For Copilot, Aider, Cursor, and broader env-driven setups, prefer `--scope user`
 |---|---|
 | `--providers auto` | Detect supported tools on the host and configure the best available defaults |
 | `--providers all` | Configure all known targets |
-| `--providers manual --target ...` | Configure only the named tools |
+| `--providers manual --target ...` | Configure only the named tools (claude, codebuddy, codex, copilot, aider, cursor, openclaw) |
 
 Examples:
 

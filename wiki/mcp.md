@@ -195,6 +195,7 @@ The MCP server works with any MCP-compatible host:
 | Tool | MCP Support | Setup |
 |------|-------------|-------|
 | Claude Code | Native | `headroom mcp install` |
+| CodeBuddy | Native | `headroom mcp install` |
 | Cursor | Supported | Add to Cursor MCP settings |
 | Codex | If supported | Configure MCP server |
 | Any MCP host | Yes | Point to `headroom mcp serve` |

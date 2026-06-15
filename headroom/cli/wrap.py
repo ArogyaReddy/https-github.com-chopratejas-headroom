@@ -26,10 +26,6 @@ import socket
 import subprocess
 import sys
 import tempfile
-
-# Default upstream API URL for CodeBuddy (Tencent SSO Copilot gateway).
-# Can be overridden via OPENAI_TARGET_API_URL environment variable.
-DEFAULT_CODEBUDDY_API_URL = "https://tencent.sso.copilot.tencent.com"
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -101,6 +97,10 @@ from headroom.providers.openclaw import (
 from headroom.proxy.project_context import with_project_prefix as _with_project_prefix
 
 from .main import main
+
+# Default upstream API URL for CodeBuddy (Tencent SSO Copilot gateway).
+# Can be overridden via OPENAI_TARGET_API_URL environment variable.
+DEFAULT_CODEBUDDY_API_URL = "https://tencent.sso.copilot.tencent.com"
 
 _CONTEXT_TOOL_ENV = "HEADROOM_CONTEXT_TOOL"
 _CONTEXT_TOOL_RTK = "rtk"

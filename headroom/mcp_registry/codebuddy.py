@@ -100,7 +100,9 @@ class CodeBuddyRegistrar(MCPRegistrar):
 
         result = subprocess.run(cmd, capture_output=True, text=True)
         if result.returncode == 0:
-            return RegisterResult(RegisterStatus.REGISTERED, "via `codebuddy mcp add` (scope: user)")
+            return RegisterResult(
+                RegisterStatus.REGISTERED, "via `codebuddy mcp add` (scope: user)"
+            )
         logger.warning("codebuddy mcp add failed: %s", result.stderr.strip())
         file_result = self._register_via_file(spec)
         if file_result.status == RegisterStatus.REGISTERED:

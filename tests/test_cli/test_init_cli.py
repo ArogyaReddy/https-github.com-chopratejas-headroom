@@ -316,11 +316,19 @@ def test_detect_init_targets_respects_scope(monkeypatch) -> None:
     monkeypatch.setattr(
         init_cli.shutil,
         "which",
-        lambda name: name if name in {"claude", "codebuddy", "copilot", "codex", "openclaw"} else None,
+        lambda name: (
+            name if name in {"claude", "codebuddy", "copilot", "codex", "openclaw"} else None
+        ),
     )
 
     assert init_cli.detect_init_targets(False) == ["claude", "codebuddy", "codex"]
-    assert init_cli.detect_init_targets(True) == ["claude", "codebuddy", "copilot", "codex", "openclaw"]
+    assert init_cli.detect_init_targets(True) == [
+        "claude",
+        "codebuddy",
+        "copilot",
+        "codex",
+        "openclaw",
+    ]
 
 
 def test_marketplace_source_prefers_env_override(monkeypatch) -> None:

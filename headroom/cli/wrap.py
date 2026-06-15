@@ -3120,7 +3120,11 @@ def codebuddy(
         openai_api_url = os.environ.get("OPENAI_TARGET_API_URL", DEFAULT_CODEBUDDY_API_URL)
 
         proxy_holder[0] = _ensure_proxy(
-            port, no_proxy, learn=learn, memory=memory, agent_type="codebuddy",
+            port,
+            no_proxy,
+            learn=learn,
+            memory=memory,
+            agent_type="codebuddy",
             openai_api_url=openai_api_url,
         )
 

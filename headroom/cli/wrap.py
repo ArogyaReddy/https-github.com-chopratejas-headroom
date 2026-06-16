@@ -359,7 +359,9 @@ def _start_proxy(
     if _region:
         cmd.extend(["--region", _region])
 
-    if openai_api_url:
+    # When backend is "codebuddy", skip --openai-api-url on the command line;
+    # proxy.py normalises codebuddy→anthropic internally and sets the URL.
+    if openai_api_url and backend != "codebuddy":
         cmd.extend(["--openai-api-url", openai_api_url])
 
     if anthropic_api_url:
@@ -379,10 +381,14 @@ def _start_proxy(
     if agent_type != "unknown":
         proxy_env["HEADROOM_AGENT_TYPE"] = agent_type
         proxy_env.setdefault("HEADROOM_STACK", f"wrap_{agent_type}")
+    # Propagate backend to subprocess env so install agent run can pick it up
+    # when it builds the proxy command from a persistent manifest.
+    if backend:
+        proxy_env["HEADROOM_BACKEND"] = backend
     savings_profile = _wrap_agent_savings_profile(agent_type)
     if savings_profile is not None:
         apply_agent_savings_env_defaults(proxy_env, savings_profile)
-    if openai_api_url:
+    if openai_api_url and backend != "codebuddy":
         proxy_env["OPENAI_TARGET_API_URL"] = openai_api_url
     if anthropic_api_url:
         proxy_env["ANTHROPIC_TARGET_API_URL"] = anthropic_api_url
@@ -2142,6 +2148,13 @@ def _ensure_proxy(
 ) -> subprocess.Popen | None:
     """Start or verify proxy. Returns process handle if we started it."""
     helpers = _live_wrap_module()
+
+    # Propagate the requested backend so that persistent-proxy restarts
+    # (via ``install agent run``) pick up the correct --backend value from
+    # HEADROOM_BACKEND rather than the manifest default.
+    if backend:
+        os.environ["HEADROOM_BACKEND"] = backend
+
     if not no_proxy:
         manifest = helpers._find_persistent_manifest(port)
         if manifest is not None:
@@ -2174,10 +2187,46 @@ def _ensure_proxy(
                         f"Persistent deployment '{manifest.profile}' on port {port} "
                         f"is running stale Headroom {running_version} and could not be restarted."
                     )
-                click.echo(f"  Proxy already running on port {port}")
-                return None
-            if helpers._recover_persistent_proxy(port):
-                return None
+
+                # Check backend / openai_api_url mismatch on persistent proxy.
+                # "codebuddy" normalises to "anthropic" but implies a specific
+                # openai_api_url, so both must match.
+                _need_restart_for_backend = False
+                if backend:
+                    running_config = helpers._proxy_health_config(health_payload)
+                    if running_config is not None:
+                        _effective = "anthropic" if backend == "codebuddy" else backend
+                        if running_config.get("backend", "anthropic") != _effective:
+                            _need_restart_for_backend = True
+                        elif backend == "codebuddy":
+                            # Same effective backend, but codebuddy needs a
+                            # specific openai_api_url — check it too.
+                            running_openai_url = _normalize_proxy_api_url(
+                                running_config.get("openai_api_url")
+                            )
+                            requested_openai_url = _normalize_proxy_api_url(
+                                DEFAULT_CODEBUDDY_API_URL
+                            )
+                            if running_openai_url != requested_openai_url:
+                                _need_restart_for_backend = True
+
+                if _need_restart_for_backend:
+                    click.echo(
+                        f"  Persistent proxy on port {port} has backend "
+                        f"'{running_config.get('backend', 'anthropic')}', "
+                        f"need '{_effective}'; restarting..."
+                    )
+                    proxy_pid = running_config.get("pid") if running_config is not None else None
+                    if proxy_pid is not None:
+                        helpers._kill_proxy_by_pid(int(proxy_pid), port)
+                    # Reuse the standard persistent-restart path; HEADROOM_BACKEND
+                    # is now set so the new process will use the correct backend.
+                    if helpers._recover_persistent_proxy(port):
+                        return None
+                    # Recovery failed; fall through to start a fresh proxy below
+                else:
+                    click.echo(f"  Proxy already running on port {port}")
+                    return None
             if helpers._check_proxy(port):
                 raise click.ClickException(
                     f"Persistent deployment '{manifest.profile}' on port {port} is not healthy."
@@ -2257,6 +2306,23 @@ def _ensure_proxy(
                     requested_openai_url = _normalize_proxy_api_url(openai_api_url)
                     if running_openai_url != requested_openai_url:
                         missing.append("openai-api-url")
+                elif backend == "codebuddy":
+                    # codebuddy implies a specific openai_api_url; check it.
+                    running_openai_url = _normalize_proxy_api_url(
+                        running_config.get("openai_api_url")
+                    )
+                    requested_openai_url = _normalize_proxy_api_url(DEFAULT_CODEBUDDY_API_URL)
+                    if running_openai_url != requested_openai_url:
+                        missing.append("openai-api-url")
+
+                # Check backend mismatch: "codebuddy" normalises to "anthropic" inside
+                # the proxy, so compare against the effective backend that the proxy
+                # would report after normalisation.
+                if backend:
+                    _effective_requested = "anthropic" if backend == "codebuddy" else backend
+                    running_backend = running_config.get("backend", "anthropic")
+                    if running_backend != _effective_requested:
+                        missing.append("backend")
 
                 if missing:
                     flags_str = ", ".join(
@@ -3231,17 +3297,18 @@ def codebuddy(
         click.echo("  ╚═══════════════════════════════════════════════╝")
         click.echo()
 
-        # CodeBuddy uses tencent.sso.copilot.tencent.com as upstream;
-        # allow OPENAI_TARGET_API_URL env var to override the default.
-        openai_api_url = os.environ.get("OPENAI_TARGET_API_URL", DEFAULT_CODEBUDDY_API_URL)
-
+        # --backend codebuddy routes to tencent.sso.copilot.tencent.com.
+        # The proxy normalises codebuddy→anthropic internally and sets the
+        # default openai_api_url, so we do NOT pass --openai-api-url on the
+        # command line.  Mismatch detection in _ensure_proxy uses
+        # DEFAULT_CODEBUDDY_API_URL when backend is "codebuddy".
         proxy_holder[0] = _ensure_proxy(
             port,
             no_proxy,
             learn=learn,
             memory=memory,
             agent_type="codebuddy",
-            openai_api_url=openai_api_url,
+            backend="codebuddy",
         )
 
         if not no_rtk:

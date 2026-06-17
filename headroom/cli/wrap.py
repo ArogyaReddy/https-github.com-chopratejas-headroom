@@ -4440,59 +4440,78 @@ def opencode(
     if no_proxy:
         click.echo("  --no-proxy: using existing proxy instance(s)")
     else:
-        click.echo(f"  Starting {len(unique_upstreams)} proxy instance(s) ...")
-        for upstream_url, assigned_port in unique_upstreams.items():
-            # Determine which providers are on this upstream (for display)
+        total = len(unique_upstreams)
+        click.echo(f"  Starting {total} proxy instance(s) ...")
+        failed_upstreams: list[tuple[str, str]] = []
+
+        for idx, (upstream_url, assigned_port) in enumerate(unique_upstreams.items(), 1):
             on_this = [n for n, u in upstreams.items() if u == upstream_url]
             label = ", ".join(on_this[:3])
             if len(on_this) > 3:
                 label += f" +{len(on_this) - 3} more"
 
-            click.echo(f"    port {assigned_port:5d} → {upstream_url[:50]}  ({label})")
-            proc = _start_proxy(
-                assigned_port,
-                agent_type="opencode",
-                openai_api_url=upstream_url,
-                anthropic_api_url=upstream_url,
-            )
+            click.echo(f"    [{idx}/{total}] port {assigned_port:5d} → {upstream_url[:50]}  ({label})")
+            try:
+                proc = _start_proxy(
+                    assigned_port,
+                    agent_type="opencode",
+                    openai_api_url=upstream_url,
+                    anthropic_api_url=upstream_url,
+                )
+            except RuntimeError as e:
+                failed_upstreams.append((upstream_url, str(e)))
+                continue
+
             if proc is not None:
                 proxies.append((assigned_port, proc))
+
+        if failed_upstreams:
+            click.echo(f"  Warning: {len(failed_upstreams)} upstream(s) could not start:")
+            for url, err in failed_upstreams:
+                click.echo(f"    {url[:60]}: {err}")
+            # Remove failed providers from port_map so overlay doesn't route to
+            # dead ports.
+            for upstream_url, _ in failed_upstreams:
+                for prov_name, u in list(upstreams.items()):
+                    if u == upstream_url:
+                        port_map.pop(prov_name, None)
 
         if not proxies:
             click.echo("  Warning: no proxy instances could be started.")
         else:
-            click.echo(f"  {len(proxies)} proxy instance(s) ready.")
+            click.echo(f"  {len(proxies)}/{total} proxy instance(s) ready.")
 
     # ---- 4. Build overlay routing each provider to its port ----
     env, env_display = _build_opencode_env(
         port_map, environ=os.environ, project=project
     )
 
-    # ---- 5. Launch opencode ----
-    _launch_tool(
-        binary=opencode_bin,
-        args=opencode_args,
-        env=env,
-        port=port,
-        no_proxy=no_proxy,
-        tool_label="OPENCODE",
-        env_vars_display=env_display,
-        learn=learn,
-        memory=memory,
-        agent_type="opencode",
-    )
-
-    # ---- 6. Clean up all proxy instances ----
-    for assigned_port, proc in proxies:
-        if proc.poll() is not None:
-            continue
-        proc.terminate()
-        try:
-            proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-    if proxies:
-        click.echo(f"  Stopped {len(proxies)} proxy instance(s).")
+    # ---- 5. Launch opencode ---- (our proxies, so no_proxy=True)
+    try:
+        _launch_tool(
+            binary=opencode_bin,
+            args=opencode_args,
+            env=env,
+            port=port,
+            no_proxy=True,  # We manage our own proxy instances
+            tool_label="OPENCODE",
+            env_vars_display=env_display,
+            learn=learn,
+            memory=memory,
+            agent_type="opencode",
+        )
+    finally:
+        # ---- 6. Clean up all proxy instances ----
+        for assigned_port, proc in proxies:
+            if proc.poll() is not None:
+                continue
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        if proxies:
+            click.echo(f"  Stopped {len(proxies)} proxy instance(s).")
 
 
 # =============================================================================

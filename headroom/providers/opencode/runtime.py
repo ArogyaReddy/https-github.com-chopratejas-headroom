@@ -60,7 +60,7 @@ _KNOWN_UPSTREAMS: dict[str, str] = {
     "google": "https://generativelanguage.googleapis.com/v1beta",
     "opencode": "https://opencode.ai/zen/v1",
     "opencode-go": "https://opencode.ai/zen/go/v1",
-    "groq": "https://api.groq.com/v1",
+    "groq": "https://api.groq.com/openai/v1",
     "together": "https://api.together.xyz/v1",
     "fireworks": "https://api.fireworks.ai/v1",
     "xai": "https://api.x.ai/v1",
@@ -150,16 +150,16 @@ def build_provider_upstream_map() -> dict[str, str]:
             continue
 
         providers = cfg.get("provider")
-        if not isinstance(providers, dict):
-            break
-
-        for name, prov in providers.items():
-            if not isinstance(prov, dict):
-                continue
-            bu = prov.get("options", {}).get("baseURL")
-            if isinstance(bu, str) and bu:
-                upstreams[name] = bu
-        break  # First found config wins
+        if isinstance(providers, dict):
+            for name, prov in providers.items():
+                if not isinstance(prov, dict):
+                    continue
+                bu = prov.get("options", {}).get("baseURL")
+                # Filter out localhost baseURLs left behind by prior installs.
+                if isinstance(bu, str) and bu and not bu.startswith(("http://127.0.0.1", "http://localhost")):
+                    upstreams[name] = bu
+        # First-found config wins — do not check subsequent paths.
+        break
 
     # ---- 2. Authenticated providers (auth.json) ----
     auth_path = Path.home() / ".local" / "share" / "opencode" / "auth.json"
@@ -174,10 +174,14 @@ def build_provider_upstream_map() -> dict[str, str]:
                 continue
             if entry.get("type") != "api":
                 continue
-            if name not in upstreams:
-                default = _KNOWN_UPSTREAMS.get(name)
-                if default is not None:
-                    upstreams[name] = default
+            if name in upstreams:
+                continue
+            default = _KNOWN_UPSTREAMS.get(name)
+            if default is not None:
+                upstreams[name] = default
+            # Providers without a known upstream are silently skipped.
+            # The user can add them via opencode.json with a baseURL or
+            # contribute upstream defaults to _KNOWN_UPSTREAMS.
 
     # ---- 3. Known defaults for configured-but-not-explicit providers ----
     # Providers that have API keys but no explicit upstream get the default.
@@ -245,9 +249,12 @@ def _provider_base_url(port: int, project: str | None = None) -> str:
     """Build a ``http://127.0.0.1:{port}/v1[/p/{project}]`` URL."""
     parts = urlsplit(f"http://127.0.0.1:{port}/v1")
     if project:
-        from headroom.proxy.savings_tracker import sanitize_project_name
+        try:
+            from headroom.proxy.savings_tracker import sanitize_project_name
 
-        name = sanitize_project_name(project)
+            name = sanitize_project_name(project)
+        except ImportError:
+            name = project  # fallback: use unsanitised name
         if name is not None:
             prefixed = f"/p/{quote(name, safe='')}{parts.path}"
             return urlunsplit(parts._replace(path=prefixed.rstrip("/")))
@@ -285,6 +292,8 @@ def build_overlay(
     for prov_name, port in sorted(port_map.items()):
         url = _provider_base_url(port, project=project)
         providers[prov_name] = {"options": {"baseURL": url}}
+    # If no providers were mapped, return an empty overlay — the caller
+    # should detect this and abort or warn before launching opencode.
     return {"provider": providers}
 
 

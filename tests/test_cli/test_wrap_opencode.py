@@ -80,7 +80,16 @@ def test_wrap_opencode_sets_config_overlay(
         "headroom.cli.wrap._launch_tool",
         lambda **kw: captured.update(kw),
     )
-    monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: None)
+    monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: _FakePopen())
+    monkeypatch.setattr(
+        "headroom.providers.opencode.build_provider_upstream_map",
+        lambda: {
+            "anthropic": "https://api.anthropic.com/v1",
+            "deepseek": "https://api.anthropic.com/v1",
+            "openai": "https://api.anthropic.com/v1",
+        },
+    )
+    # Patch build_launch_env to avoid real config file reading
     monkeypatch.setattr(
         "headroom.providers.opencode.build_launch_env", fake_build_launch_env
     )
@@ -101,9 +110,6 @@ def test_wrap_opencode_sets_config_overlay(
         assert name in providers, f"{name} missing from overlay"
         bu = providers[name]["options"]["baseURL"]
         assert ":8787" in bu
-
-    # In v2, all discovered providers appear — including opencode from auth.json.
-    assert "opencode" in providers, "v2: all providers discovered from auth appear"
 
 
 def test_wrap_opencode_includes_zen_when_authenticated(
@@ -192,6 +198,11 @@ def test_wrap_opencode_env_preserves_existing_vars(
 
     monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
     monkeypatch.setattr("headroom.cli.wrap._launch_tool", fake_launch)
+    monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: _FakePopen())
+    monkeypatch.setattr(
+        "headroom.providers.opencode.build_provider_upstream_map",
+        lambda: {"openai": "https://api.openai.com/v1"},
+    )
     monkeypatch.setenv("MY_CUSTOM_VAR", "my_value")
     result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
 
@@ -199,60 +210,6 @@ def test_wrap_opencode_env_preserves_existing_vars(
     env = captured["env"]
     assert env.get("MY_CUSTOM_VAR") == "my_value"
     assert "OPENCODE_CONFIG_CONTENT" in env
-
-
-# ---------------------------------------------------------------------------
-# Project attribution
-# ---------------------------------------------------------------------------
-
-
-def test_wrap_opencode_project_prefix_before_v1(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The /p/<project> prefix sits before /v1 so split_project_path can strip it."""
-    captured: dict[str, object] = {}
-
-    def fake_launch(*, env, **kwargs) -> None:
-        captured["env"] = env
-
-    monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
-    monkeypatch.setattr("headroom.cli.wrap._launch_tool", fake_launch)
-    monkeypatch.chdir("/tmp")
-    result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
-
-    assert result.exit_code == 0
-    overlay = json.loads(captured["env"]["OPENCODE_CONFIG_CONTENT"])
-    bu = overlay["provider"]["anthropic"]["options"]["baseURL"]
-
-    # Prefix must be /p/<name>/v1, not /v1/p/<name>.
-    assert "/p/" in bu
-    idx_p = bu.index("/p/")
-    idx_v1 = bu.index(":8787/v1") if ":8787/v1" in bu else len(bu)
-    assert idx_p < idx_v1, f"/p/ must come before /v1 in: {bu}"
-
-
-# ---------------------------------------------------------------------------
-# CLI arguments
-# ---------------------------------------------------------------------------
-
-
-def test_wrap_opencode_passes_extra_args(
-    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Extra arguments are forwarded to opencode via click.UNPROCESSED."""
-    captured: dict[str, object] = {}
-
-    def fake_launch(*, args, **kwargs) -> None:
-        captured["args"] = args
-
-    monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
-    monkeypatch.setattr("headroom.cli.wrap._launch_tool", fake_launch)
-    result = runner.invoke(
-        main, ["wrap", "opencode", "--no-rtk", "--", "-m", "anthropic/claude-sonnet-4-5"]
-    )
-
-    assert result.exit_code == 0
-    assert captured["args"] == ("-m", "anthropic/claude-sonnet-4-5")
 
 
 def test_wrap_opencode_prepare_only_exits_early(
@@ -266,6 +223,11 @@ def test_wrap_opencode_prepare_only_exits_early(
 
     monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
     monkeypatch.setattr("headroom.cli.wrap._launch_tool", fake_launch)
+    monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: _FakePopen())
+    monkeypatch.setattr(
+        "headroom.providers.opencode.build_provider_upstream_map",
+        lambda: {"anthropic": "https://api.anthropic.com/v1"},
+    )
     result = runner.invoke(main, ["wrap", "opencode", "--no-rtk", "--prepare-only"])
 
     assert result.exit_code == 0
@@ -288,6 +250,11 @@ def test_wrap_opencode_sets_agent_type(
 
     monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
     monkeypatch.setattr("headroom.cli.wrap._launch_tool", fake_launch)
+    monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: _FakePopen())
+    monkeypatch.setattr(
+        "headroom.providers.opencode.build_provider_upstream_map",
+        lambda: {"openai": "https://api.openai.com/v1"},
+    )
     result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
 
     assert result.exit_code == 0

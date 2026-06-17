@@ -159,6 +159,7 @@ image = [
 # Report generation
 reports = [
     "jinja2>=3.0.0",
+    "commentjson>=0.9.0",
 ]
 # OpenTelemetry metrics export
 otel = [

@@ -55,7 +55,8 @@ def _find_config(scope: str = "project") -> tuple[Path, dict] | None:
     for candidate in candidates:
         p = Path(candidate).expanduser()
         if p.exists():
-            return p, cjson.load(p.open())
+            with p.open() as f:
+                return p, cjson.load(f)
     return None  # ponytail: skip silently, no config to modify
 
 
@@ -95,7 +96,8 @@ def apply_provider_scope(manifest: DeploymentManifest) -> ManagedMutation | None
 
     merged = _surgical_merge(config, port=manifest.port)
     cjson = _commentjson()
-    cjson.dump(merged, path.open("w"), indent=2)
+    with path.open("w") as f:
+        cjson.dump(merged, f, indent=2)
 
     return ManagedMutation(
         target=ToolTarget.OPENCODE.value,

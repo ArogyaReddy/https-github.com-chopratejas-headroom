@@ -69,7 +69,7 @@ def _find_config(scope: str = "project") -> tuple[Path, dict] | None:
     candidates = _SCOPE_CANDIDATES.get(scope, _SCOPE_CANDIDATES["project"])
     # Only "project" and "global" are used by apply_provider_scope.
     for candidate in candidates:
-        p = Path(candidate).expanduser()
+        p = Path(candidate).expanduser().resolve()
         if p.exists():
             with p.open() as f:
                 return p, cjson.load(f)
@@ -85,7 +85,7 @@ def _surgical_merge(config: dict, port: int) -> dict:
     - ``"provider": {"anthropic": {"options": "disabled"}}`` — non-dict options, skip.
     - Individual provider value being a non-dict string/list — skip.
     """
-    providers = config.get("provider")
+    providers = config.setdefault("provider", {})
     if not isinstance(providers, dict):
         return config  # Malformed container — leave unchanged, do not crash
 

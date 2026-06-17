@@ -82,14 +82,16 @@ def test_surgical_merge_preserves_other_providers(tmp_path: Path) -> None:
     merged = _surgical_merge(config, port=8787)
     providers = merged["provider"]
 
-    # Anthropic and OpenAI are added
+    # Anthropic, OpenAI, and opencode are added
     assert "anthropic" in providers
     assert "openai" in providers
+    assert "opencode" in providers
     assert providers["anthropic"]["options"]["baseURL"] == "http://127.0.0.1:8787/v1"
 
-    # Existing provider is untouched (except it keeps its own baseURL)
+    # Custom provider is routed through proxy (baseURL overridden)
     assert "mimo" in providers
-    assert providers["mimo"]["options"]["baseURL"] == "https://example.com/v1"
+    assert providers["mimo"]["options"]["baseURL"] == "http://127.0.0.1:8787/v1"
+    # apiKey preserved from original config
     assert providers["mimo"]["options"]["apiKey"] == "sk-test"
 
 
@@ -204,14 +206,18 @@ def test_apply_creates_backup_and_writes_config(tmp_path: Path, monkeypatch: pyt
     config = _opencode_config()
     config_path = tmp_path / "opencode.json"
     config_path.write_text(json.dumps(config, indent=2))
-
-    # Use CWD as the project scope
     monkeypatch.chdir(tmp_path)
 
-    from headroom.providers.opencode.install import apply_provider_scope
+    from headroom.providers.opencode.install import _SCOPE_CANDIDATES, apply_provider_scope
+
+    # Suppress global config lookup during test
+    saved_global = _SCOPE_CANDIDATES["global"]
+    _SCOPE_CANDIDATES["global"] = [str(tmp_path / "_nonexistent_.json")]
 
     manifest = _make_manifest()
     mutation = apply_provider_scope(manifest)
+
+    _SCOPE_CANDIDATES["global"] = saved_global
 
     assert mutation is not None
     assert mutation.target == "opencode"
@@ -269,10 +275,16 @@ def test_apply_skips_when_no_config_exists(
     """When no opencode.json exists, apply_provider_scope returns None silently."""
     monkeypatch.chdir(tmp_path)
 
-    from headroom.providers.opencode.install import apply_provider_scope
+    from headroom.providers.opencode.install import _SCOPE_CANDIDATES, apply_provider_scope
+
+    # Suppress global config lookup — the user may have a real one
+    saved_global = _SCOPE_CANDIDATES["global"]
+    _SCOPE_CANDIDATES["global"] = [str(tmp_path / "_nonexistent_.json")]
 
     manifest = _make_manifest()
     mutation = apply_provider_scope(manifest)
+
+    _SCOPE_CANDIDATES["global"] = saved_global
 
     assert mutation is None
 

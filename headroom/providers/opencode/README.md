@@ -36,6 +36,7 @@ headroom wrap opencode
 
 | Feature | Mechanism |
 |---------|-----------|
+| Init (durable) | `headroom init opencode [-g]` — one-time setup, persists across sessions |
 | Wrap (transient) | `headroom wrap opencode` — overlay via env var, zero disk mutation |
 | Unwrap | `headroom unwrap opencode` — restores `.headroom-bak` backup |
 | Persistent install | `headroom install apply --target opencode` — surgical JSONC merge |
@@ -59,6 +60,10 @@ persistent install respect the same locations:
 
 **Wrap (transient)** — never touches disk. Uses `OPENCODE_CONFIG_CONTENT` env var
 (highest config precedence). No scope awareness needed.
+
+**Init (durable)** — `headroom init opencode` for project-local, `headroom init -g opencode`
+for global. Calls `apply_provider_scope` with the selected config path scope.
+First-time setup that persists across terminal sessions.
 
 **Install (persistent)** — `apply_provider_scope` searches project then global,
 merges into whichever config file is found first. Creates `.headroom-bak` backup

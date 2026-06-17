@@ -6,16 +6,18 @@ from the original file are not preserved. The pre-install snapshot
 (``.headroom-bak``) guarantees the original (including any comments) can
 always be restored.
 
-Only touches ``provider.<name>.options.baseURL`` for three direct-call
-providers: Anthropic, DeepSeek, and OpenAI. These cover the two API
-formats the proxy compresses (Anthropic Messages, OpenAI Chat Completions).
+Merges ``provider.<name>.options.baseURL`` for:
 
-OpenCode Zen/Go providers (``opencode/*``, ``opencode-go/*``) route through
-OpenCode's own servers (``opencode.ai``) and cannot be intercepted by the
-local Headroom proxy. Other third-party providers can be added manually
-via ``headroom install apply`` or by editing ``opencode.json``.
-All other keys — including custom providers, MCP servers, models, plugins,
-and commands — are left unchanged.
+* Core direct-call providers: ``anthropic``, ``deepseek``, ``openai``.
+* Zen/Go provider: ``opencode`` — traffic routed to a second proxy that
+  forwards to ``https://opencode.ai/zen/v1``.
+* User-discovered custom providers (e.g. ``mimo``) — auto-detected from
+  the user's ``opencode.json`` at install time.
+
+``github-copilot`` and ``gitlab`` use OAuth to their respective hosts
+and cannot be re-pointed to a local proxy.
+
+All other keys — MCP servers, models, plugins, commands — are left unchanged.
 
 ``commentjson`` lives in the ``[reports]`` optional extra (alongside
 ``jinja2``). It is lazy-imported with a clear ``pip install`` message
@@ -29,7 +31,7 @@ from pathlib import Path
 
 from headroom.install.models import ConfigScope, DeploymentManifest, ManagedMutation, ToolTarget
 
-from .runtime import proxy_base_url
+from .runtime import discover_user_providers, proxy_base_url
 
 _BACKUP_SUFFIX = ".headroom-bak"
 
@@ -75,7 +77,7 @@ def _find_config(scope: str = "project") -> tuple[Path, dict] | None:
 
 
 def _surgical_merge(config: dict, port: int) -> dict:
-    """Modify only ``provider.anthropic/openai.options.baseURL``. Preserves everything else.
+    """Modify only ``provider.<name>.options.baseURL``. Preserves everything else.
 
     Defends against every malformed config shape the merge could encounter:
     - ``"provider": null`` — container is non-dict, bail out.
@@ -88,24 +90,33 @@ def _surgical_merge(config: dict, port: int) -> dict:
         return config  # Malformed container — leave unchanged, do not crash
 
     url = proxy_base_url(port)
-    for name in ("anthropic", "deepseek", "openai"):
-        prov = providers.get(name)
 
-        # JSON null or absent: create a fresh dict entry.
+    # Core providers + zen/go (always merged).
+    for name in ("anthropic", "deepseek", "openai", "opencode"):
+        prov = providers.get(name)
         if prov is None:
             providers[name] = {"options": {"baseURL": url}}
             continue
-
-        # Non-dict value (string, list, int): leave as-is.
         if not isinstance(prov, dict):
-            continue
-
-        # Dict value: merge baseURL into options.
+            continue  # Non-dict value — leave as-is, don't crash
         opts = prov.get("options")
         if not isinstance(opts, dict):
             prov["options"] = {"baseURL": url}
         else:
             opts["baseURL"] = url
+
+    # User-discovered custom providers (e.g. mimo).
+    for prov_name in discover_user_providers():
+        if prov_name in providers:
+            prov = providers[prov_name]
+            if not isinstance(prov, dict):
+                continue
+            opts = prov.get("options")
+            if not isinstance(opts, dict):
+                prov["options"] = {"baseURL": url}
+            else:
+                opts["baseURL"] = url
+
     return config
 
 

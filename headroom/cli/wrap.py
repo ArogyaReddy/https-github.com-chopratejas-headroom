@@ -4367,8 +4367,13 @@ def opencode(
 
     \b
     Sets ``OPENCODE_CONFIG_CONTENT`` to inject baseURL overrides for
-    Anthropic and OpenAI. No disk mutation — the config overlay lives
-    only for the lifetime of the subprocess.
+    Anthropic, DeepSeek, OpenAI, and any user-configured custom providers
+    (like MIMO).  If you have an OpenCode Zen/Go subscription, a second
+    proxy instance is started on port+1 that forwards to ``opencode.ai``.
+
+    \b
+    No disk mutation — the config overlay lives only for the lifetime of
+    the subprocess.
 
     \b
     OpenCode reads AGENTS.md (project-level + global) for instructions.
@@ -4378,7 +4383,8 @@ def opencode(
     \b
     Examples:
         headroom wrap opencode                         # TUI with default model
-        headroom wrap opencode -- -m anthropic/claude-sonnet-4-5
+        headroom wrap opencode -- -m deepseek/deepseek-chat
+        headroom wrap opencode -- -m opencode/deepseek-v4-pro   # Zen
         headroom wrap opencode --no-context-tool       # Skip RTK setup
     """
     opencode_bin = shutil.which("opencode")
@@ -4404,9 +4410,34 @@ def opencode(
         return
 
     from headroom.providers.opencode import build_launch_env as _build_opencode_env
+    from headroom.providers.opencode import has_zen_auth
 
     project = _project_name_from_cwd()
-    env, env_display = _build_opencode_env(port, environ=os.environ, project=project)
+
+    # ---- Detect Zen/Go subscription and start a second proxy ----
+    zen_process: subprocess.Popen | None = None
+    zen_port: int = port + 1
+
+    if not no_proxy and has_zen_auth():
+        click.echo(f"  Starting OpenCode Zen/Go proxy on port {zen_port} ...")
+        zen_process = _start_proxy(
+            zen_port,
+            agent_type="opencode",
+            openai_api_url="https://opencode.ai/zen/v1",
+            anthropic_api_url="https://opencode.ai/zen/v1",
+        )
+        if zen_process is None:
+            click.echo("  (Zen proxy did not start — zen/go models not routed)")
+            zen_port_for_overlay: int | None = None
+        else:
+            click.echo(f"  Zen proxy ready on port {zen_port}")
+            zen_port_for_overlay = zen_port
+    else:
+        zen_port_for_overlay = None
+
+    env, env_display = _build_opencode_env(
+        port, environ=os.environ, project=project, zen_port=zen_port_for_overlay
+    )
 
     _launch_tool(
         binary=opencode_bin,
@@ -4420,6 +4451,15 @@ def opencode(
         memory=memory,
         agent_type="opencode",
     )
+
+    # ---- Clean up the zen proxy if we started one ----
+    if zen_process is not None and zen_process.poll() is None:
+        zen_process.terminate()
+        try:
+            zen_process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            zen_process.kill()
+        click.echo(f"  Stopped OpenCode Zen/Go proxy on port {zen_port}")
 
 
 # =============================================================================

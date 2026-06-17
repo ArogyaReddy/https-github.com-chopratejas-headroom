@@ -63,7 +63,7 @@ def _find_config(scope: str = "project") -> tuple[Path, dict] | None:
         if p.exists():
             with p.open() as f:
                 return p, cjson.load(f)
-    return None  # ponytail: skip silently, no config to modify
+    return None  # No config found in this scope — caller skips silently
 
 
 def _surgical_merge(config: dict, port: int) -> dict:
@@ -78,9 +78,9 @@ def _surgical_merge(config: dict, port: int) -> dict:
     for name in ("anthropic", "openai"):
         prov = providers.get(name)
         if prov is not None and not isinstance(prov, dict):
-            continue  # ponytail: skip non-dict provider values
+            continue  # Malformed entry (non-dict) — leave as-is, don't crash
         opts = providers.setdefault(name, {}).setdefault("options", {})
-        opts["baseURL"] = url  # ponytail: overwrite, don't recurse into options
+        opts["baseURL"] = url  # Overwrite baseURL, leave other option fields intact
     return config
 
 
@@ -101,7 +101,7 @@ def apply_provider_scope(manifest: DeploymentManifest) -> ManagedMutation | None
             break
 
     if found is None:
-        return None  # ponytail: skip silently
+        return None  # No opencode config file found in any scope
 
     path, config = found
     backup = path.with_name(path.name + _BACKUP_SUFFIX)
@@ -131,4 +131,4 @@ def revert_provider_scope(mutation: ManagedMutation, manifest: DeploymentManifes
         return
     target = Path(mutation.path)
     shutil.copy2(backup, target)
-    backup.unlink()  # ponytail: leave no trace
+    backup.unlink()  # Clean up the backup; revert is complete

@@ -49,7 +49,8 @@ def build_overlay(port: int, project: str | None = None) -> dict:
         parts = urlsplit(url)
         prefixed = f"/p/{quote(project, safe='')}{parts.path}"
         url = urlunsplit(parts._replace(path=prefixed.rstrip("/")))
-        # ponytail: /p/ before /v1 so split_project_path can find it
+        # Prefix must come before the API path segment so the proxy's
+        # split_project_path can locate and strip it from incoming requests.
 
     return {
         "provider": {

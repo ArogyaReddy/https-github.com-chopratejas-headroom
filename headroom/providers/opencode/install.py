@@ -1,0 +1,118 @@
+"""OpenCode persistent install: surgical JSONC merge of opencode.json baseURLs.
+
+Uses ``commentjson`` for safe JSONC read/write — preserves comments,
+formatting, and all other keys. Only touches ``provider.<name>.options.baseURL``
+for Anthropic and OpenAI.
+
+``commentjson`` lives in the ``[reports]`` optional extra (alongside
+``jinja2``). It is lazy-imported with a clear ``pip install`` message
+when missing.
+"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+from headroom.install.models import ConfigScope, DeploymentManifest, ManagedMutation, ToolTarget
+
+from .runtime import proxy_base_url
+
+_BACKUP_SUFFIX = ".headroom-bak"
+
+# Config file candidates per scope. opencode.json takes priority over
+# opencode.jsonc (Vercel AI SDK config loader checks both but prefers .json).
+_SCOPE_CANDIDATES: dict[str, list[str]] = {
+    "project": ["opencode.json", "opencode.jsonc"],
+    "global": [
+        str(Path.home() / ".config" / "opencode" / "opencode.json"),
+        str(Path.home() / ".config" / "opencode" / "opencode.jsonc"),
+    ],
+}
+
+
+def _commentjson():
+    try:
+        import commentjson  # lazy, in [reports] extra
+    except ImportError as e:
+        raise ImportError(
+            "commentjson is required for OpenCode persistent install. "
+            "Install with: pip install headroom-ai[reports]"
+        ) from e
+
+    return commentjson
+
+
+def _find_config(scope: str = "project") -> tuple[Path, dict] | None:
+    """Return ``(path, parsed_dict)`` for the first existing config in *scope*.
+
+    ``scope`` is ``"project"`` (cwd) or ``"global"`` (~/.config/opencode/).
+    Returns ``None`` when no config file exists in that scope — the caller
+    should skip silently.
+    """
+    cjson = _commentjson()
+    candidates = _SCOPE_CANDIDATES.get(scope, _SCOPE_CANDIDATES["project"])
+    for candidate in candidates:
+        p = Path(candidate).expanduser()
+        if p.exists():
+            return p, cjson.load(p.open())
+    return None  # ponytail: skip silently, no config to modify
+
+
+def _surgical_merge(config: dict, port: int) -> dict:
+    """Modify only ``provider.anthropic/openai.options.baseURL``. Preserves everything else."""
+    providers = config.setdefault("provider", {})
+    url = proxy_base_url(port)
+    for name in ("anthropic", "openai"):
+        opts = providers.setdefault(name, {}).setdefault("options", {})
+        opts["baseURL"] = url  # ponytail: overwrite, don't recurse into options
+    return config
+
+
+def build_install_env(*, port: int, backend: str) -> dict[str, str]:
+    """Persistent install env for opencode is empty — config is JSON, not env vars."""
+    return {}
+
+
+def apply_provider_scope(manifest: DeploymentManifest) -> ManagedMutation | None:
+    """Surgically merge Headroom baseURLs into the active opencode.json."""
+    if manifest.scope != ConfigScope.PROVIDER.value:
+        return None
+
+    # Auto-detect location: project first, then global.
+    for scope in ("project", "global"):
+        found = _find_config(scope)
+        if found is not None:
+            break
+
+    if found is None:
+        return None  # ponytail: skip silently
+
+    path, config = found
+    backup = path.with_name(path.name + _BACKUP_SUFFIX)
+    if not backup.exists():
+        shutil.copy2(path, backup)
+
+    merged = _surgical_merge(config, port=manifest.port)
+    cjson = _commentjson()
+    cjson.dump(merged, path.open("w"), indent=2)
+
+    return ManagedMutation(
+        target=ToolTarget.OPENCODE.value,
+        kind="jsonc-merge",
+        path=str(path),
+        data={"backup": str(backup), "scope": scope},
+    )
+
+
+def revert_provider_scope(mutation: ManagedMutation, manifest: DeploymentManifest) -> None:
+    """Restore opencode.json from the pre-install backup, then delete it."""
+    del manifest
+    if not mutation.path or "backup" not in mutation.data:
+        return
+    backup = Path(mutation.data["backup"])
+    if not backup.exists():
+        return
+    target = Path(mutation.path)
+    shutil.copy2(backup, target)
+    backup.unlink()  # ponytail: leave no trace

@@ -108,7 +108,7 @@ _CONTEXT_TOOL_ENV = "HEADROOM_CONTEXT_TOOL"
 _CONTEXT_TOOL_RTK = "rtk"
 _CONTEXT_TOOL_LEAN_CTX = "lean-ctx"
 _VALID_CONTEXT_TOOLS = {_CONTEXT_TOOL_RTK, _CONTEXT_TOOL_LEAN_CTX}
-_AGENT_SAVINGS_TARGET_AGENTS = {"claude", "codex", "cursor"}
+_AGENT_SAVINGS_TARGET_AGENTS = {"claude", "codex", "cursor", "opencode"}
 _WRAP_PROXY_TIMEOUT_ENV = "HEADROOM_WRAP_PROXY_TIMEOUT"
 _WRAP_PROXY_TIMEOUT_DEFAULT_SECONDS = 45
 _WRAP_PROXY_TIMEOUT_ML_DEFAULT_SECONDS = 90
@@ -123,7 +123,7 @@ _WRAP_PROXY_TIMEOUT_ML_MODULES = ("torch", "sentence_transformers", "spacy")
 # Code, so the agent loop is unaffected).
 _TOOL_SEARCH_ENV = "ENABLE_TOOL_SEARCH"
 _TOOL_SEARCH_DEFAULT = "true"
-_AGENT_SAVINGS_WRAP_AGENTS = {"claude", "codex", "cursor"}
+_AGENT_SAVINGS_WRAP_AGENTS = {"claude", "codex", "cursor", "opencode"}
 _DEFAULT_AGENT_SAVINGS_PROFILE = "agent-90"
 
 
@@ -374,7 +374,7 @@ def _start_proxy(
     # Ensure proxy subprocess uses UTF-8 (Windows defaults to cp1252)
     proxy_env = os.environ.copy()
     proxy_env["PYTHONIOENCODING"] = "utf-8"
-    if agent_type in {"claude", "codex", "cursor"}:
+    if agent_type in {"claude", "codex", "cursor", "opencode"}:
         apply_agent_savings_env_defaults(proxy_env)
 
     # Tell the proxy which agent is being wrapped (for traffic learning output)
@@ -2750,6 +2750,7 @@ def wrap() -> None:
         headroom wrap goose               # Goose (Block) CLI
         headroom wrap openhands           # OpenHands CLI
         headroom wrap openclaw            # OpenClaw plugin bootstrap
+        headroom wrap opencode            # OpenCode CLI (config overlay + launch)
 
     \b
     `wrap` vs `proxy`:
@@ -2759,11 +2760,8 @@ def wrap() -> None:
           OpenAI/Anthropic-compatible client by setting
           ANTHROPIC_BASE_URL / OPENAI_BASE_URL yourself.
 
-    \b
-    Note: `headroom wrap opencode` does NOT exist. For opencode, run
-    `headroom proxy` and point opencode at it via OPENAI_BASE_URL.
-    `openclaw` is a separate tool — different from opencode.
     """
+
 
 
 @main.group()
@@ -4336,6 +4334,95 @@ def openhands(
 
 
 # =============================================================================
+# OpenCode
+# =============================================================================
+
+
+@wrap.command(context_settings={"ignore_unknown_options": True})
+@click.option("--port", "-p", default=8787, type=int, help="Proxy port (default: 8787)")
+@click.option(
+    "--no-context-tool",
+    "--no-rtk",
+    "no_rtk",
+    is_flag=True,
+    help="Skip CLI context-tool setup",
+)
+@click.option("--no-proxy", is_flag=True, help="Skip proxy startup (use existing proxy)")
+@click.option("--learn", is_flag=True, help="Enable live traffic learning")
+@click.option("--memory", is_flag=True, help="Enable persistent cross-session memory")
+@click.option("--verbose", "-v", is_flag=True, help="Verbose output")
+@click.option("--prepare-only", is_flag=True, hidden=True)
+@click.argument("opencode_args", nargs=-1, type=click.UNPROCESSED)
+def opencode(
+    port: int,
+    no_rtk: bool,
+    no_proxy: bool,
+    learn: bool,
+    memory: bool,
+    verbose: bool,
+    prepare_only: bool,
+    opencode_args: tuple,
+) -> None:
+    """Launch OpenCode through Headroom proxy.
+
+    \b
+    Sets ``OPENCODE_CONFIG_CONTENT`` to inject baseURL overrides for
+    Anthropic and OpenAI. No disk mutation — the config overlay lives
+    only for the lifetime of the subprocess.
+
+    \b
+    OpenCode reads AGENTS.md (project-level + global) for instructions.
+    ``--no-context-tool`` skips the RTK/lean-ctx setup that writes
+    context-tool guidance into your project's AGENTS.md.
+
+    \b
+    Examples:
+        headroom wrap opencode                         # TUI with default model
+        headroom wrap opencode -- -m anthropic/claude-sonnet-4-5
+        headroom wrap opencode --no-context-tool       # Skip RTK setup
+    """
+    opencode_bin = shutil.which("opencode")
+    if not opencode_bin:
+        raise click.UsageError(
+            "`opencode` not found in PATH. "
+            "Install: curl -fsSL https://opencode.ai/install | bash"
+        )
+
+    # Setup CLI context tool — injects into project AGENTS.md.
+    if not no_rtk:
+        _setup_context_tool_for_agent(
+            agent="opencode",
+            agent_display="OpenCode",
+            marker_path=Path.cwd() / "AGENTS.md",
+            on_rtk_ready=lambda rtk: _inject_rtk_instructions(
+                Path.cwd() / "AGENTS.md", verbose=verbose
+            ),
+            verbose=verbose,
+        )
+
+    if prepare_only:
+        return
+
+    from headroom.providers.opencode import build_launch_env as _build_opencode_env
+
+    project = _project_name_from_cwd()
+    env, env_display = _build_opencode_env(port, environ=os.environ, project=project)
+
+    _launch_tool(
+        binary=opencode_bin,
+        args=opencode_args,
+        env=env,
+        port=port,
+        no_proxy=no_proxy,
+        tool_label="OPENCODE",
+        env_vars_display=env_display,
+        learn=learn,
+        memory=memory,
+        agent_type="opencode",
+    )
+
+
+# =============================================================================
 # OpenClaw
 # =============================================================================
 
@@ -4644,6 +4731,44 @@ def unwrap_openclaw(
     click.echo("  Slot:   plugins.slots.contextEngine = legacy")
     if not no_stop_proxy:
         _echo_unwrap_proxy_stop_status(_stop_local_proxy_for_unwrap(proxy_port), proxy_port)
+    click.echo()
+
+
+# =============================================================================
+# OpenCode (unwrap)
+# =============================================================================
+
+
+@unwrap.command("opencode")
+@click.option("--port", "-p", default=8787, type=int, help="Proxy port (default: 8787)")
+@click.option("--no-stop-proxy", is_flag=True, help="Do not stop the local Headroom proxy")
+def unwrap_opencode(port: int, no_stop_proxy: bool) -> None:
+    """Restore opencode.json from the Headroom backup created by ``headroom wrap opencode``.
+
+    If a ``.headroom-bak`` backup exists, it is restored and removed.
+    Otherwise this is a safe no-op.
+    """
+    click.echo()
+    click.echo("  ╔═══════════════════════════════════════════════╗")
+    click.echo("  ║           HEADROOM UNWRAP: OPENCODE           ║")
+    click.echo("  ╚═══════════════════════════════════════════════╝")
+    click.echo()
+
+    for candidate in (
+        Path.cwd() / "opencode.json.headroom-bak",
+        Path.cwd() / "opencode.jsonc.headroom-bak",
+    ):
+        if candidate.exists():
+            target = candidate.with_suffix("")  # strip .headroom-bak
+            shutil.copy2(candidate, target)
+            candidate.unlink()
+            click.echo(f"  Restored {target.name} from {candidate.name}.")
+            break
+    else:
+        click.echo("  No Headroom backup found. Nothing to unwrap.")
+
+    if not no_stop_proxy:
+        _echo_unwrap_proxy_stop_status(_stop_local_proxy_for_unwrap(port), port)
     click.echo()
 
 

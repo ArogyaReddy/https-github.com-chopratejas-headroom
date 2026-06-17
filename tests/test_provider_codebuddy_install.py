@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
-import pytest
 from pathlib import Path
 
-from headroom.install.models import ConfigScope, DeploymentManifest, ToolTarget
+import pytest
+
+from headroom.install.models import DeploymentManifest, ToolTarget
 from headroom.providers.codebuddy.install import (
     apply_provider_scope,
     build_install_env,

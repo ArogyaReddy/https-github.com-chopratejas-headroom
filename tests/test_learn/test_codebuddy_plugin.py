@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from headroom.learn.plugins.codebuddy import (
     CodeBuddyPlugin,
     _component_tokenizations,

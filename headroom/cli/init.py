@@ -1016,6 +1016,21 @@ def init_openclaw(ctx: click.Context) -> None:
     )
 
 
+@init.command("opencode")
+@click.pass_context
+def init_opencode(ctx: click.Context) -> None:
+    """Install OpenCode durable hooks and provider routing."""
+    _run_init_targets(
+        targets=["opencode"],
+        global_scope=bool(_ctx_value(ctx, "global_scope")),
+        port=int(_ctx_value(ctx, "port") or 8787),
+        backend=str(_ctx_value(ctx, "backend") or "anthropic"),
+        anyllm_provider=_ctx_value(ctx, "anyllm_provider"),
+        region=_ctx_value(ctx, "region"),
+        memory=bool(_ctx_value(ctx, "memory")),
+    )
+
+
 @init.group("hook", hidden=True)
 def init_hook() -> None:
     """Internal hook helpers."""

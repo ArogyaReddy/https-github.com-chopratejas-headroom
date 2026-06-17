@@ -11,6 +11,11 @@ the baseURL, so a single ``/v1``-suffixed URL works for both providers:
   ``http://127.0.0.1:{port}/v1``
     → Anthropic requests go to ``.../v1/messages``
     → OpenAI requests go to ``.../v1/chat/completions``
+
+Per-project attribution uses a ``/p/<name>`` path prefix inserted *before*
+the ``/v1`` path segment so the proxy's ``split_project_path`` can strip it:
+
+  ``http://127.0.0.1:{port}/p/headroom/v1`` → ``.../p/headroom/v1/messages``
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
+from urllib.parse import quote, urlsplit, urlunsplit
 
 
 def proxy_base_url(port: int) -> str:
@@ -30,10 +36,20 @@ def build_overlay(port: int, project: str | None = None) -> dict:
 
     Does *not* set ``apiKey`` — OpenCode resolves keys from ``auth.json``,
     environment variables, and lower-precedence config files independently.
+
+    When *project* is given, the ``/p/<name>`` prefix is inserted *before*
+    ``/v1`` so the Headroom proxy's ``split_project_path`` can strip it:
+
+      ``http://127.0.0.1:8787/p/headroom/v1``
+        → SDK appends ``/messages``
+        → proxy strips ``/p/headroom`` → canonical ``/v1/messages``
     """
     url = proxy_base_url(port)
     if project:
-        url = f"{url}/p/{project}"  # ponytail: per-project attribution via URL prefix
+        parts = urlsplit(url)
+        prefixed = f"/p/{quote(project, safe='')}{parts.path}"
+        url = urlunsplit(parts._replace(path=prefixed.rstrip("/")))
+        # ponytail: /p/ before /v1 so split_project_path can find it
 
     return {
         "provider": {

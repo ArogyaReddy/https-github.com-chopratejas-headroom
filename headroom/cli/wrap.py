@@ -4743,7 +4743,7 @@ def unwrap_openclaw(
 @click.option("--port", "-p", default=8787, type=int, help="Proxy port (default: 8787)")
 @click.option("--no-stop-proxy", is_flag=True, help="Do not stop the local Headroom proxy")
 def unwrap_opencode(port: int, no_stop_proxy: bool) -> None:
-    """Restore opencode.json from the Headroom backup created by ``headroom wrap opencode``.
+    """Restore opencode.json from the Headroom backup created by ``headroom install apply --target opencode``.
 
     If a ``.headroom-bak`` backup exists, it is restored and removed.
     Otherwise this is a safe no-op.

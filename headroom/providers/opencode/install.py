@@ -1,8 +1,14 @@
 """OpenCode persistent install: surgical JSONC merge of opencode.json baseURLs.
 
-Uses ``commentjson`` for safe JSONC read/write — preserves comments,
-formatting, and all other keys. Only touches ``provider.<name>.options.baseURL``
-for Anthropic and OpenAI.
+Uses ``commentjson`` for safe JSONC reading (comments, trailing commas).
+On write, ``commentjson.dump`` emits clean JSON with ``indent=2`` — comments
+from the original file are not preserved. The pre-install snapshot
+(``.headroom-bak``) guarantees the original (including any comments) can
+always be restored.
+
+Only touches ``provider.<name>.options.baseURL`` for Anthropic and OpenAI.
+All other keys — including custom providers, MCP servers, models, plugins,
+and commands — are left unchanged.
 
 ``commentjson`` lives in the ``[reports]`` optional extra (alongside
 ``jinja2``). It is lazy-imported with a clear ``pip install`` message
@@ -61,10 +67,18 @@ def _find_config(scope: str = "project") -> tuple[Path, dict] | None:
 
 
 def _surgical_merge(config: dict, port: int) -> dict:
-    """Modify only ``provider.anthropic/openai.options.baseURL``. Preserves everything else."""
+    """Modify only ``provider.anthropic/openai.options.baseURL``. Preserves everything else.
+
+    Guards against malformed config where a provider value is a non-dict
+    (e.g. a string like ``"disabled"``) — those are silently skipped rather
+    than crashing with an ``AttributeError`` on ``setdefault``.
+    """
     providers = config.setdefault("provider", {})
     url = proxy_base_url(port)
     for name in ("anthropic", "openai"):
+        prov = providers.get(name)
+        if prov is not None and not isinstance(prov, dict):
+            continue  # ponytail: skip non-dict provider values
         opts = providers.setdefault(name, {}).setdefault("options", {})
         opts["baseURL"] = url  # ponytail: overwrite, don't recurse into options
     return config

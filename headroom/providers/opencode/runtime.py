@@ -4,13 +4,27 @@ Phase 1: transient wrap via ``OPENCODE_CONFIG_CONTENT`` env-var overlay.
 Zero disk mutation, zero dependencies — overlay JSON is produced by stdlib
 ``json.dumps`` and cleaned up by process exit.
 
-OpenCode (v1.14+, Bun-compiled) uses the Vercel AI SDK. Both
-``@ai-sdk/anthropic`` and ``@ai-sdk/openai`` append their endpoint paths to
-the baseURL, so a single ``/v1``-suffixed URL works for both providers:
+Provider routing strategy
+-------------------------
+OpenCode supports 75+ providers, each requiring its own ``provider.<name>.options.baseURL``
+entry. Headroom routes the three API formats the proxy can compress:
 
-  ``http://127.0.0.1:{port}/v1``
-    → Anthropic requests go to ``.../v1/messages``
-    → OpenAI requests go to ``.../v1/chat/completions``
+  =====================  =========================  ===========================
+  Format                 Headroom proxy endpoint    Providers routed
+  =====================  =========================  ===========================
+  Anthropic Messages     ``/v1/messages``           ``anthropic``
+  OpenAI Chat Completions ``/v1/chat/completions``  ``openai``, ``deepseek``
+  Google Gemini          (Gemini passthrough)       ``google``
+  =====================  =========================  ===========================
+
+DeepSeek is included because it's the most commonly used third-party provider
+with its own API key; it uses the same ``/v1/chat/completions`` endpoint as
+OpenAI.  All four providers share the same ``/v1``-suffixed baseURL.
+
+The overlay does **not** set ``apiKey`` — OpenCode resolves keys from
+``auth.json``, environment variables, and lower-precedence config files.
+Providers served through OpenCode Go / Zen do NOT need routing (they go
+through OpenCode's own infrastructure, not the user's machine).
 
 Per-project attribution uses a ``/p/<name>`` path prefix inserted *before*
 the ``/v1`` path segment so the proxy's ``split_project_path`` can strip it:
@@ -65,6 +79,7 @@ def build_overlay(port: int, project: str | None = None) -> dict:
         "provider": {
             "anthropic": {"options": {"baseURL": url}},
             "deepseek": {"options": {"baseURL": url}},
+            "google": {"options": {"baseURL": url}},
             "openai": {"options": {"baseURL": url}},
         }
     }
@@ -88,5 +103,6 @@ def build_launch_env(
         f"OPENCODE_CONFIG_CONTENT=<{len(content)} bytes>",
         f"  provider.anthropic.options.baseURL = {overlay['provider']['anthropic']['options']['baseURL']}",
         f"  provider.deepseek.options.baseURL  = {overlay['provider']['deepseek']['options']['baseURL']}",
+        f"  provider.google.options.baseURL    = {overlay['provider']['google']['options']['baseURL']}",
         f"  provider.openai.options.baseURL    = {overlay['provider']['openai']['options']['baseURL']}",
     ]

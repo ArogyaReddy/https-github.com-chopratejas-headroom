@@ -1445,3 +1445,48 @@ def test_init_codex_strip_removes_openai_base_url(monkeypatch, tmp_path: Path) -
         f"_strip_codex_init_block must remove orphaned openai_base_url:\n{orphan_stripped}"
     )
     assert 'model = "gpt-4o"' in orphan_stripped
+
+
+# ---------------------------------------------------------------------------
+# CodeBuddy hooks tests
+# ---------------------------------------------------------------------------
+
+
+def test_init_codebuddy_hooks_sets_env_with_v2(monkeypatch, tmp_path: Path) -> None:
+    """_ensure_codebuddy_hooks must set CODEBUDDY_BASE_URL with /v2 prefix."""
+    init_cli, _ = _load_init_module(monkeypatch)
+    settings = tmp_path / ".codebuddy" / "settings.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("{}", encoding="utf-8")
+
+    init_cli._ensure_codebuddy_hooks(settings, "test-profile", 8787)
+
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    assert data["env"]["CODEBUDDY_BASE_URL"] == "http://127.0.0.1:8787/v2"
+
+
+def test_init_codebuddy_hooks_adds_session_start_hook(monkeypatch, tmp_path: Path) -> None:
+    """_ensure_codebuddy_hooks must add SessionStart and PreToolUse hooks."""
+    init_cli, _ = _load_init_module(monkeypatch)
+    settings = tmp_path / ".codebuddy" / "settings.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text("{}", encoding="utf-8")
+
+    init_cli._ensure_codebuddy_hooks(settings, "test-profile", 8787)
+
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    assert "hooks" in data
+    assert "SessionStart" in data["hooks"]
+    assert "PreToolUse" in data["hooks"]
+
+    # Verify hooks contain the headroom marker
+    session_hooks = data["hooks"]["SessionStart"]
+    assert any(
+        isinstance(entry, dict)
+        and isinstance(entry.get("hooks"), list)
+        and any(
+            isinstance(h, dict) and "headroom-init-codebuddy" in str(h.get("command", ""))
+            for h in entry["hooks"]
+        )
+        for entry in session_hooks
+    )

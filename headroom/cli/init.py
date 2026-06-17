@@ -220,7 +220,7 @@ def _ensure_codebuddy_hooks(path: Path, profile: str, port: int) -> None:
     logger.debug("ensure codebuddy hooks: %s (profile=%s, port=%s)", path, profile, port)
     payload = _json_file(path)
     env_map = dict(payload.get("env") or {}) if isinstance(payload.get("env"), dict) else {}
-    env_map["CODEBUDDY_BASE_URL"] = f"http://127.0.0.1:{port}"
+    env_map["CODEBUDDY_BASE_URL"] = f"http://127.0.0.1:{port}/v2"
     payload["env"] = env_map
 
     hooks = dict(payload.get("hooks") or {}) if isinstance(payload.get("hooks"), dict) else {}

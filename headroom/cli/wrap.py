@@ -464,6 +464,35 @@ def _setup_rtk(verbose: bool = False) -> Path | None:
     return rtk_path
 
 
+def _setup_rtk_for_codebuddy(verbose: bool = False) -> Path | None:
+    """Ensure rtk is installed and hooks are registered for CodeBuddy."""
+    from headroom.rtk import get_rtk_path
+    from headroom.rtk.installer import ensure_rtk, register_codebuddy_hooks
+
+    rtk_path = get_rtk_path()
+
+    if rtk_path:
+        if verbose:
+            click.echo(f"  rtk found at {rtk_path}")
+    else:
+        click.echo("  Downloading rtk (Rust Token Killer)...")
+        rtk_path = ensure_rtk()
+        if rtk_path:
+            click.echo(f"  rtk installed at {rtk_path}")
+        else:
+            click.echo("  rtk download failed — continuing without it")
+            return None
+
+    # Register hooks (idempotent)
+    if register_codebuddy_hooks(rtk_path):
+        if verbose:
+            click.echo("  rtk hooks registered in CodeBuddy")
+    else:
+        click.echo("  rtk hook registration failed — continuing without it")
+
+    return rtk_path
+
+
 def _setup_lean_ctx_agent(agent: str, verbose: bool = False) -> Path | None:
     """Run lean-ctx agent setup for the requested coding tool."""
 
@@ -614,7 +643,10 @@ def _remove_codebuddy_rtk_hooks(settings_path: Path | None = None) -> bool:
                 item
                 for item in hook_items
                 if not (
-                    isinstance(item, dict) and "rtk-rewrite" in str(item.get("command", "")).lower()
+                    isinstance(item, dict)
+                    and "rtk" in str(item.get("command", "")).lower()
+                    and ("hook" in str(item.get("command", "")).lower())
+                    and ("claude" in str(item.get("command", "")).lower() or "codebuddy" in str(item.get("command", "")).lower())
                 )
             ]
             if len(retained_hooks) != len(hook_items):
@@ -3218,7 +3250,7 @@ def codebuddy(
     """Launch CodeBuddy through Headroom proxy.
 
     \b
-    Sets ANTHROPIC_BASE_URL to route all Anthropic API calls through Headroom.
+    Sets CODEBUDDY_BASE_URL to route all CodeBuddy API calls through Headroom.
     All unknown flags are passed through to codebuddy (e.g. --resume, --model).
 
     \b
@@ -3316,8 +3348,8 @@ def codebuddy(
                 click.echo("  Setting up lean-ctx...")
                 _setup_lean_ctx_agent("codebuddy", verbose=verbose)
             else:
-                click.echo("  Setting up rtk...")
-                _setup_rtk(verbose=verbose)
+                click.echo("  Setting up rtk for CodeBuddy...")
+                _setup_rtk_for_codebuddy(verbose=verbose)
         elif verbose:
             click.echo("  Skipping CLI context tool (--no-context-tool)")
 

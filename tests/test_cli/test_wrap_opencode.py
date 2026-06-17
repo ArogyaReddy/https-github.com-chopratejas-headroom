@@ -139,6 +139,14 @@ def test_wrap_opencode_includes_zen_when_authenticated(
     monkeypatch.setattr("headroom.cli.wrap._launch_tool", lambda **kw: None)
     monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: _FakePopen())
     monkeypatch.setattr(
+        "headroom.providers.opencode.build_provider_upstream_map",
+        lambda: {
+            "opencode": "https://opencode.ai/zen/v1",
+            "opencode-go": "https://opencode.ai/zen/go/v1",
+            "anthropic": "https://api.anthropic.com/v1",
+        },
+    )
+    monkeypatch.setattr(
         "headroom.providers.opencode.build_launch_env", fake_build_env
     )
 

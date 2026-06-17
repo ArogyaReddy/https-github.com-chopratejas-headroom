@@ -56,7 +56,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 _KNOWN_UPSTREAMS: dict[str, str] = {
     "anthropic": "https://api.anthropic.com/v1",
     "openai": "https://api.openai.com/v1",
-    "deepseek": "https://api.deepseek.com/v1",
+    "deepseek": "https://api.deepseek.com",
     "google": "https://generativelanguage.googleapis.com/v1beta",
     "opencode": "https://opencode.ai/zen/v1",
     "opencode-go": "https://opencode.ai/zen/go/v1",

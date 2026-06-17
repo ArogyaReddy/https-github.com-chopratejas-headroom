@@ -125,14 +125,30 @@ def build_install_env(*, port: int, backend: str) -> dict[str, str]:
     return {}
 
 
-def apply_provider_scope(manifest: DeploymentManifest) -> ManagedMutation | None:
-    """Surgically merge Headroom baseURLs into the active opencode.json."""
-    if manifest.scope != ConfigScope.PROVIDER.value:
+def apply_provider_scope(
+    manifest: DeploymentManifest,
+    *,
+    opcode_config_scope: str | None = None,
+) -> ManagedMutation | None:
+    """Surgically merge Headroom baseURLs into the active opencode.json.
+
+    When *opcode_config_scope* is ``"project"``, only ``./opencode.json``
+    is checked.  When ``"global"``, only ``~/.config/opencode/``.  When
+    ``None`` (the default), auto-detects project first, then global.
+    """
+    if manifest.scope != ConfigScope.PROVIDER.value and opcode_config_scope is None:
         return None
 
-    # Auto-detect location: project first, then global.
+    # Determine which config paths to search.
+    if opcode_config_scope == "project":
+        scopes_to_check = ("project",)
+    elif opcode_config_scope == "global":
+        scopes_to_check = ("global",)
+    else:
+        scopes_to_check = ("project", "global")
+
     found: tuple[Path, dict] | None = None
-    for scope in ("project", "global"):
+    for scope in scopes_to_check:
         found = _find_config(scope)
         if found is not None:
             break

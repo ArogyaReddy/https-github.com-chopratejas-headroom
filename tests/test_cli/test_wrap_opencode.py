@@ -41,7 +41,7 @@ def test_wrap_opencode_binary_not_found(
 def test_wrap_opencode_sets_config_overlay(
     runner: CliRunner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """OPENCODE_CONFIG_CONTENT is populated with baseURL overrides for both providers."""
+    """OPENCODE_CONFIG_CONTENT is populated with baseURL overrides for core + discovered providers."""
     captured: dict[str, object] = {}
 
     def fake_launch(*, env, **kwargs) -> None:
@@ -49,6 +49,7 @@ def test_wrap_opencode_sets_config_overlay(
 
     monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
     monkeypatch.setattr("headroom.cli.wrap._launch_tool", fake_launch)
+    monkeypatch.setattr("headroom.cli.wrap.has_zen_auth", lambda: False)
     # Skip context tool so the test doesn't need rtk/lean-ctx
     result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
 
@@ -62,15 +63,39 @@ def test_wrap_opencode_sets_config_overlay(
     overlay = json.loads(content_raw)
     providers = overlay["provider"]
 
-    # Both Anthropic and OpenAI are configured
-    assert "anthropic" in providers
-    assert "openai" in providers
-
-    # baseURL has /v1 suffix (both providers use same URL)
-    for name in ("anthropic", "openai"):
+    # Core providers always present
+    for name in ("anthropic", "deepseek", "openai"):
+        assert name in providers, f"{name} missing from overlay"
         bu = providers[name]["options"]["baseURL"]
         assert bu.endswith("/v1"), f"{name} baseURL missing /v1 suffix: {bu}"
         assert "127.0.0.1" in bu
+
+    # Zen/Go omitted when no auth
+    assert "opencode" not in providers, "opencode should NOT be in overlay without zen auth"
+
+
+def test_wrap_opencode_includes_zen_when_authenticated(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When has_zen_auth() returns True, opencode (zen/go) provider is routed to port+1."""
+    captured: dict[str, object] = {}
+
+    def fake_launch(*, env, **kwargs) -> None:
+        captured["env"] = env
+
+    monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
+    monkeypatch.setattr("headroom.cli.wrap._launch_tool", fake_launch)
+    monkeypatch.setattr("headroom.cli.wrap.has_zen_auth", lambda: True)
+    monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: None)
+    result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
+
+    assert result.exit_code == 0
+    overlay = json.loads(captured["env"]["OPENCODE_CONFIG_CONTENT"])
+    providers = overlay["provider"]
+
+    assert "opencode" in providers
+    zen_bu = providers["opencode"]["options"]["baseURL"]
+    assert ":8788" in zen_bu, f"Zen should be on port 8788, got: {zen_bu}"
 
 
 def test_wrap_opencode_does_not_set_apikey(
@@ -84,14 +109,15 @@ def test_wrap_opencode_does_not_set_apikey(
 
     monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
     monkeypatch.setattr("headroom.cli.wrap._launch_tool", fake_launch)
+    monkeypatch.setattr("headroom.cli.wrap.has_zen_auth", lambda: False)
     result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
 
     assert result.exit_code == 0
     overlay = json.loads(captured["env"]["OPENCODE_CONFIG_CONTENT"])
 
-    for prov in ("anthropic", "openai"):
+    for prov in overlay.get("provider", {}):
         options = overlay["provider"][prov]["options"]
-        assert "apiKey" not in options, f"{prov} should not have apiKey"
+        assert "apiKey" not in options, f"{prov} should not have apiKey set by overlay"
 
 
 def test_wrap_opencode_env_preserves_existing_vars(

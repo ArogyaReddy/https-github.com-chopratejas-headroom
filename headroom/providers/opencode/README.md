@@ -45,6 +45,28 @@ headroom wrap opencode
 | Per-project attribution | `/p/{project}` URL prefix stripped by `split_project_path` |
 | JSONC support | 10-line stdlib comment stripper — no `commentjson` dep needed for wrap |
 
+## Config Scope (Project vs Global)
+
+OpenCode reads config from a precedence stack. Headroom's provider discovery and
+persistent install respect the same locations:
+
+| Scope | Path | Used by |
+|-------|------|---------|
+| **Project** | `./opencode.json`, `./opencode.jsonc` | Auto-discovered first. Only affects the current project. |
+| **Global** | `~/.config/opencode/opencode.json`, `~/.config/opencode/opencode.jsonc` | Fallback if no project config exists. Affects all projects. |
+
+**Search order**: project first → global fallback. First found wins.
+
+**Wrap (transient)** — never touches disk. Uses `OPENCODE_CONFIG_CONTENT` env var
+(highest config precedence). No scope awareness needed.
+
+**Install (persistent)** — `apply_provider_scope` searches project then global,
+merges into whichever config file is found first. Creates `.headroom-bak` backup
+alongside the modified file.
+
+**Unwrap** — checks both project AND global backup paths so either scope is
+restored. Runs `headroom unwrap opencode` from any directory to restore both.
+
 ## Limitations
 
 | Limitation | Detail | Workaround |

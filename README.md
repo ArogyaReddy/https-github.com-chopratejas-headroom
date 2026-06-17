@@ -278,9 +278,11 @@ curl -s http://127.0.0.1:8787/stats | python3 -c "
 import sys,json
 d=json.load(sys.stdin)
 cb=d['compressions_by_strategy']
-total=sum(cb.values())
-print(f'Compressions: {total} ({dict(cb)})')
-print(f'Saved: {sum(s[1] for s in d[\"savings_history\"] if isinstance(s,list)):,} tokens')
+ds=d['display_session']
+last=d.get('recent_requests',d.get('request_logs',[]))[-1] if d.get('recent_requests') or d.get('request_logs') else {}
+print(f'Compressions: {sum(cb.values())} ({dict(cb)})')
+print(f'Session saved: {ds[\"tokens_saved\"]:,} tokens')
+print(f'Last turn: {last.get(\"input_tokens_original\",0):,} -> {last.get(\"input_tokens_optimized\",0):,}')
 "
 ```
 

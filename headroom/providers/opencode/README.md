@@ -147,21 +147,36 @@ pkill -f "headroom proxy"      # kill old proxy
 
 ## Verifying Headroom Is Active
 
+### Live session check (all platforms)
+
+```bash
+bash ~/Desktop/headroom-check.sh
+```
+
+Scans all proxy ports (8787–8799) and shows per-provider breakdown:
+
+```
+  ▸ port 8789 — mimo (mimo-v2.5-pro)
+    Compressions: 70 (html: 24, text: 35, smart_crusher: 8, code_aware: 3)
+    This turn:    57,899 → 54,578 = 3,321 tokens saved
+    Session:      78,451 tokens saved total
+    Delta:        +6%
+```
+
+> Requires `curl` and `python3` — available on macOS, Linux, and WSL.
+
 ### During a live session
 
 ```bash
 # Terminal 1: Wrap opencode
 headroom wrap opencode -- -m deepseek/deepseek-v4-flash
 
-# Terminal 2: Check live compression stats
+# Terminal 2: Check live stats (quick single-port variant)
 curl -s http://127.0.0.1:8787/stats | python3 -c "
 import sys, json
 d = json.load(sys.stdin)
-sh = d['savings_history']
-total = sum(s[1] for s in sh if isinstance(s, list))
-print(f'Tokens saved: {total:,}')
-print(f'Compressions: {d[\"compressions_by_strategy\"]}')
-print(f'Cache hit rate: {d[\"compression_cache\"][\"hit_rate\"]*100:.0f}%')
+print(f'Compressions: {sum(d[\"compressions_by_strategy\"].values())}')
+print(f'Saved: {d[\"display_session\"][\"tokens_saved\"]:,} tokens')
 "
 ```
 

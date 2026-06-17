@@ -72,6 +72,20 @@ alongside the modified file.
 **Unwrap** — checks both project AND global backup paths so either scope is
 restored. Runs `headroom unwrap opencode` from any directory to restore both.
 
+## Best Practices
+
+| Use case | Command | Why |
+|----------|---------|-----|
+| Daily coding with multiple providers | `headroom wrap opencode` | One proxy per upstream. Switch models mid-session. Auto-cleanup on exit. |
+| Single provider, zero-command startup | `headroom init -g opencode` + `headroom proxy --port 8787 &` | Config is permanent. Proxy must run separately. |
+| Per-project config only | `headroom init opencode` | Modifies `./opencode.json` only. Other projects unaffected. |
+| CI / automated scripts | `headroom proxy --port 8787 &` + `OPENCODE_CONFIG_CONTENT=... opencode run` | No TUI. Proxy runs in background. |
+| Check savings mid-session | `bash ~/Desktop/headroom-check.sh` | Scans all proxy ports, shows per-provider breakdown. |
+
+> **Recommendation**: Start with `headroom wrap opencode`. It handles everything
+> automatically. Only switch to `init` if you need permanent config for a single
+> provider workflow.
+
 ## Limitations
 
 | Limitation | Detail | Workaround |

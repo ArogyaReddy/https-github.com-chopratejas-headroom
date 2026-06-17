@@ -253,6 +253,31 @@ Providers that cannot be routed via a local proxy (`github-copilot`, `gitlab`
 known path mismatch (`/v1/` vs `/v1beta/`) and are documented as unsupported
 for v1.
 
+### Which command to use
+
+| Command | Best for | Multi-provider? | Disk changes? |
+|---------|----------|:---:|:---:|
+| `headroom wrap opencode` | Daily use — TUI or CLI | ✅ One proxy per upstream | No (env var overlay) |
+| `headroom init opencode` | One-time setup, single-provider | ❌ All share one port | Yes (modifies opencode.json) |
+| `headroom install apply --target opencode` | Persistent, mixed providers | ❌ One port | Yes |
+
+> **Recommendation**: Use `headroom wrap opencode` for daily sessions. It auto-discovers
+> all your providers and gives each its own proxy. No config is modified permanently.
+> Use `headroom init -g opencode` only if you use a single provider and want zero-command startup.
+
+### Check savings
+
+```bash
+curl -s http://127.0.0.1:8787/stats | python3 -c "
+import sys,json
+d=json.load(sys.stdin)
+cb=d['compressions_by_strategy']
+total=sum(cb.values())
+print(f'Compressions: {total} ({dict(cb)})')
+print(f'Saved: {sum(s[1] for s in d[\"savings_history\"] if isinstance(s,list)):,} tokens')
+"
+```
+
 ## When to use · When to skip
 
 **Great fit if you…**

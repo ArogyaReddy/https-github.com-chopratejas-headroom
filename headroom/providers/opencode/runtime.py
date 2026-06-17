@@ -64,6 +64,7 @@ def build_overlay(port: int, project: str | None = None) -> dict:
     return {
         "provider": {
             "anthropic": {"options": {"baseURL": url}},
+            "deepseek": {"options": {"baseURL": url}},
             "openai": {"options": {"baseURL": url}},
         }
     }
@@ -86,5 +87,6 @@ def build_launch_env(
     return env, [
         f"OPENCODE_CONFIG_CONTENT=<{len(content)} bytes>",
         f"  provider.anthropic.options.baseURL = {overlay['provider']['anthropic']['options']['baseURL']}",
+        f"  provider.deepseek.options.baseURL  = {overlay['provider']['deepseek']['options']['baseURL']}",
         f"  provider.openai.options.baseURL    = {overlay['provider']['openai']['options']['baseURL']}",
     ]

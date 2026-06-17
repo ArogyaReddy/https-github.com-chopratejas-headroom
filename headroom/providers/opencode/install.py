@@ -6,7 +6,9 @@ from the original file are not preserved. The pre-install snapshot
 (``.headroom-bak``) guarantees the original (including any comments) can
 always be restored.
 
-Only touches ``provider.<name>.options.baseURL`` for Anthropic and OpenAI.
+Only touches ``provider.<name>.options.baseURL`` for Anthropic, DeepSeek,
+and OpenAI. DeepSeek uses OpenAI-compatible API format (same ``/v1/chat/completions``
+endpoint) so it shares the same proxy baseURL.
 All other keys — including custom providers, MCP servers, models, plugins,
 and commands — are left unchanged.
 
@@ -81,7 +83,7 @@ def _surgical_merge(config: dict, port: int) -> dict:
         return config  # Malformed container — leave unchanged, do not crash
 
     url = proxy_base_url(port)
-    for name in ("anthropic", "openai"):
+    for name in ("anthropic", "deepseek", "openai"):
         prov = providers.get(name)
 
         # JSON null or absent: create a fresh dict entry.

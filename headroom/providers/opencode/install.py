@@ -6,10 +6,14 @@ from the original file are not preserved. The pre-install snapshot
 (``.headroom-bak``) guarantees the original (including any comments) can
 always be restored.
 
-Only touches ``provider.<name>.options.baseURL`` for the four providers
-that make direct API calls from the user's machine: Anthropic, DeepSeek,
-Google (Gemini), and OpenAI. These cover the three API formats the proxy
-can compress (Anthropic Messages, OpenAI Chat Completions, Gemini).
+Only touches ``provider.<name>.options.baseURL`` for three direct-call
+providers: Anthropic, DeepSeek, and OpenAI. These cover the two API
+formats the proxy compresses (Anthropic Messages, OpenAI Chat Completions).
+
+OpenCode Zen/Go providers (``opencode/*``, ``opencode-go/*``) route through
+OpenCode's own servers (``opencode.ai``) and cannot be intercepted by the
+local Headroom proxy. Other third-party providers can be added manually
+via ``headroom install apply`` or by editing ``opencode.json``.
 All other keys — including custom providers, MCP servers, models, plugins,
 and commands — are left unchanged.
 
@@ -84,7 +88,7 @@ def _surgical_merge(config: dict, port: int) -> dict:
         return config  # Malformed container — leave unchanged, do not crash
 
     url = proxy_base_url(port)
-    for name in ("anthropic", "deepseek", "google", "openai"):
+    for name in ("anthropic", "deepseek", "openai"):
         prov = providers.get(name)
 
         # JSON null or absent: create a fresh dict entry.

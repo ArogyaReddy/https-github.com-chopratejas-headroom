@@ -6,25 +6,37 @@ Zero disk mutation, zero dependencies — overlay JSON is produced by stdlib
 
 Provider routing strategy
 -------------------------
-OpenCode supports 75+ providers, each requiring its own ``provider.<name>.options.baseURL``
-entry. Headroom routes the three API formats the proxy can compress:
+OpenCode supports 75+ providers, but they fall into two categories:
+
+  **Direct-call providers** (routable via Headroom)
+  The user's machine makes API calls directly to the provider. These can
+  be redirected to the local Headroom proxy by overriding ``baseURL``.
+  Examples: anthropic, openai, deepseek, groq, together, fireworks, xai, etc.
+
+  **OpenCode-managed providers** (NOT routable)
+  Requests go to OpenCode's servers (``opencode.ai``) which then route to
+  the underlying LLM. Traffic never hits the local network, so Headroom
+  cannot intercept or compress it.
+  Examples: opencode/* (Zen), opencode-go/* (Go), github-copilot.
+
+The overlay routes three direct-call providers that cover the two API
+formats the Headroom proxy compresses:
 
   =====================  =========================  ===========================
-  Format                 Headroom proxy endpoint    Providers routed
+  Provider               API format                 Headroom proxy endpoint
   =====================  =========================  ===========================
-  Anthropic Messages     ``/v1/messages``           ``anthropic``
-  OpenAI Chat Completions ``/v1/chat/completions``  ``openai``, ``deepseek``
-  Google Gemini          (Gemini passthrough)       ``google``
+  ``anthropic``          Anthropic Messages API     ``/v1/messages``
+  ``openai``             OpenAI Chat Completions    ``/v1/chat/completions``
+  ``deepseek``           OpenAI-compatible          ``/v1/chat/completions``
   =====================  =========================  ===========================
 
-DeepSeek is included because it's the most commonly used third-party provider
-with its own API key; it uses the same ``/v1/chat/completions`` endpoint as
-OpenAI.  All four providers share the same ``/v1``-suffixed baseURL.
+``deepseek`` is included because it is the most common third-party
+provider where users have their own API key. It uses the same
+``/v1/chat/completions`` endpoint as ``openai`` and shares the same
+``/v1``-suffixed baseURL.
 
 The overlay does **not** set ``apiKey`` — OpenCode resolves keys from
 ``auth.json``, environment variables, and lower-precedence config files.
-Providers served through OpenCode Go / Zen do NOT need routing (they go
-through OpenCode's own infrastructure, not the user's machine).
 
 Per-project attribution uses a ``/p/<name>`` path prefix inserted *before*
 the ``/v1`` path segment so the proxy's ``split_project_path`` can strip it:
@@ -79,7 +91,6 @@ def build_overlay(port: int, project: str | None = None) -> dict:
         "provider": {
             "anthropic": {"options": {"baseURL": url}},
             "deepseek": {"options": {"baseURL": url}},
-            "google": {"options": {"baseURL": url}},
             "openai": {"options": {"baseURL": url}},
         }
     }
@@ -103,6 +114,5 @@ def build_launch_env(
         f"OPENCODE_CONFIG_CONTENT=<{len(content)} bytes>",
         f"  provider.anthropic.options.baseURL = {overlay['provider']['anthropic']['options']['baseURL']}",
         f"  provider.deepseek.options.baseURL  = {overlay['provider']['deepseek']['options']['baseURL']}",
-        f"  provider.google.options.baseURL    = {overlay['provider']['google']['options']['baseURL']}",
         f"  provider.openai.options.baseURL    = {overlay['provider']['openai']['options']['baseURL']}",
     ]

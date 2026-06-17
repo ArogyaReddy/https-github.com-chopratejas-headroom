@@ -4366,10 +4366,11 @@ def opencode(
     """Launch OpenCode through Headroom proxy.
 
     \b
-    Sets ``OPENCODE_CONFIG_CONTENT`` to inject baseURL overrides for
-    Anthropic, DeepSeek, OpenAI, and any user-configured custom providers
-    (like MIMO).  If you have an OpenCode Zen/Go subscription, a second
-    proxy instance is started on port+1 that forwards to ``opencode.ai``.
+    Builds a provider-to-upstream map from your ``opencode.json`` and
+    ``auth.json``, groups providers by their upstream URL, and starts
+    one Headroom proxy per unique upstream.  Every provider — anthropic,
+    openai, deepseek, mimo, minimax, opencode (zen), opencode-go, etc. —
+    gets its own port and routes through the correct backend.
 
     \b
     No disk mutation — the config overlay lives only for the lifetime of
@@ -4382,10 +4383,10 @@ def opencode(
 
     \b
     Examples:
-        headroom wrap opencode                         # TUI with default model
+        headroom wrap opencode                             # TUI, all providers routed
         headroom wrap opencode -- -m deepseek/deepseek-chat
         headroom wrap opencode -- -m opencode/deepseek-v4-pro   # Zen
-        headroom wrap opencode --no-context-tool       # Skip RTK setup
+        headroom wrap opencode --no-context-tool           # Skip RTK setup
     """
     opencode_bin = shutil.which("opencode")
     if not opencode_bin:
@@ -4410,35 +4411,64 @@ def opencode(
         return
 
     from headroom.providers.opencode import build_launch_env as _build_opencode_env
-    from headroom.providers.opencode import has_zen_auth
+    from headroom.providers.opencode import build_provider_upstream_map
 
     project = _project_name_from_cwd()
 
-    # ---- Detect Zen/Go subscription and start a second proxy ----
-    zen_process: subprocess.Popen | None = None
-    zen_port: int = port + 1
+    # ---- 1. Build provider → upstream map ----
+    upstreams = build_provider_upstream_map()
+    if not upstreams:
+        click.echo("  No providers found in opencode.json or auth.json.")
+        click.echo("  Run `opencode auth` to add API keys, then retry.")
+        return
 
-    if not no_proxy and has_zen_auth():
-        click.echo(f"  Starting OpenCode Zen/Go proxy on port {zen_port} ...")
-        zen_process = _start_proxy(
-            zen_port,
-            agent_type="opencode",
-            openai_api_url="https://opencode.ai/zen/v1",
-            anthropic_api_url="https://opencode.ai/zen/v1",
-        )
-        if zen_process is None:
-            click.echo("  (Zen proxy did not start — zen/go models not routed)")
-            zen_port_for_overlay: int | None = None
-        else:
-            click.echo(f"  Zen proxy ready on port {zen_port}")
-            zen_port_for_overlay = zen_port
+    # ---- 2. Group providers by upstream, assign ports ----
+    # Each unique upstream needs its own proxy instance.
+    unique_upstreams: dict[str, int] = {}  # upstream_url → assigned port
+    port_map: dict[str, int] = {}  # provider_name → assigned port
+
+    next_port = port
+    for prov_name, upstream_url in sorted(upstreams.items()):
+        if upstream_url not in unique_upstreams:
+            unique_upstreams[upstream_url] = next_port
+            next_port += 1
+        port_map[prov_name] = unique_upstreams[upstream_url]
+
+    # ---- 3. Start one proxy per unique upstream ----
+    proxies: list[tuple[int, subprocess.Popen]] = []
+
+    if no_proxy:
+        click.echo("  --no-proxy: using existing proxy instance(s)")
     else:
-        zen_port_for_overlay = None
+        click.echo(f"  Starting {len(unique_upstreams)} proxy instance(s) ...")
+        for upstream_url, assigned_port in unique_upstreams.items():
+            # Determine which providers are on this upstream (for display)
+            on_this = [n for n, u in upstreams.items() if u == upstream_url]
+            label = ", ".join(on_this[:3])
+            if len(on_this) > 3:
+                label += f" +{len(on_this) - 3} more"
 
+            click.echo(f"    port {assigned_port:5d} → {upstream_url[:50]}  ({label})")
+            proc = _start_proxy(
+                assigned_port,
+                agent_type="opencode",
+                openai_api_url=upstream_url,
+                anthropic_api_url=upstream_url,
+            )
+            if proc is not None:
+                proxies.append((assigned_port, proc))
+
+        if not proxies:
+            click.echo("  Warning: no proxy instances could be started.")
+        else:
+            click.echo(f"  {len(proxies)} proxy instance(s) ready.")
+
+    # ---- 4. Build overlay routing each provider to its port ----
     env, env_display = _build_opencode_env(
-        port, environ=os.environ, project=project, zen_port=zen_port_for_overlay
+        port_map, environ=os.environ, project=project
     )
 
+    # ---- 5. Launch opencode ----
     _launch_tool(
         binary=opencode_bin,
         args=opencode_args,
@@ -4452,14 +4482,17 @@ def opencode(
         agent_type="opencode",
     )
 
-    # ---- Clean up the zen proxy if we started one ----
-    if zen_process is not None and zen_process.poll() is None:
-        zen_process.terminate()
+    # ---- 6. Clean up all proxy instances ----
+    for assigned_port, proc in proxies:
+        if proc.poll() is not None:
+            continue
+        proc.terminate()
         try:
-            zen_process.wait(timeout=5)
+            proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            zen_process.kill()
-        click.echo(f"  Stopped OpenCode Zen/Go proxy on port {zen_port}")
+            proc.kill()
+    if proxies:
+        click.echo(f"  Stopped {len(proxies)} proxy instance(s).")
 
 
 # =============================================================================

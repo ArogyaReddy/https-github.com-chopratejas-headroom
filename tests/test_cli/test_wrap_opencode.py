@@ -61,18 +61,15 @@ def test_wrap_opencode_sets_config_overlay(
     """OPENCODE_CONFIG_CONTENT is populated with baseURL overrides for core providers."""
     captured: dict[str, object] = {}
 
-    # Build a minimal overlay that matches what build_launch_env produces
-    # without zen auth (so opencode provider is NOT included).
-    def fake_build_launch_env(port, environ=None, project=None, zen_port=None):
+    def fake_build_launch_env(port_map, environ=None, project=None):
         import os as _os
 
-        overlay = {
-            "provider": {
-                "anthropic": {"options": {"baseURL": f"http://127.0.0.1:{port}/v1"}},
-                "deepseek": {"options": {"baseURL": f"http://127.0.0.1:{port}/v1"}},
-                "openai": {"options": {"baseURL": f"http://127.0.0.1:{port}/v1"}},
+        providers = {}
+        for name, port in sorted(port_map.items()):
+            providers[name] = {
+                "options": {"baseURL": f"http://127.0.0.1:{port}/v1"}
             }
-        }
+        overlay = {"provider": providers}
         content = json.dumps(overlay, separators=(",", ":"))
         env = dict(_os.environ)
         env["OPENCODE_CONFIG_CONTENT"] = content
@@ -84,7 +81,6 @@ def test_wrap_opencode_sets_config_overlay(
         lambda **kw: captured.update(kw),
     )
     monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: None)
-    # Patch build_launch_env to avoid real config file reading
     monkeypatch.setattr(
         "headroom.providers.opencode.build_launch_env", fake_build_launch_env
     )
@@ -106,27 +102,27 @@ def test_wrap_opencode_sets_config_overlay(
         bu = providers[name]["options"]["baseURL"]
         assert ":8787" in bu
 
-    assert "opencode" not in providers
+    # In v2, all discovered providers appear — including opencode from auth.json.
+    assert "opencode" in providers, "v2: all providers discovered from auth appear"
 
 
 def test_wrap_opencode_includes_zen_when_authenticated(
     runner: CliRunner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """When zen is available, build_launch_env is called with zen_port=port+1."""
+    """v2: port_map includes all providers discovered from config + auth.
+
+    The real build_provider_upstream_map() finds opencode, opencode-go,
+    anthropic, deepseek, openai, google, mimo from the user's config +
+    auth.json.  Each unique upstream gets its own port.
+    """
     captured_kwargs: dict[str, object] = {}
 
-    def fake_build_env_with_zen(port, environ=None, project=None, zen_port=None):
-        captured_kwargs["port"] = port
-        captured_kwargs["zen_port"] = zen_port
-        # Return env with opencode provider included (as real code would)
-        providers = {
-            "anthropic": {"options": {"baseURL": f"http://127.0.0.1:{port}/v1"}},
-            "deepseek": {"options": {"baseURL": f"http://127.0.0.1:{port}/v1"}},
-            "openai": {"options": {"baseURL": f"http://127.0.0.1:{port}/v1"}},
-        }
-        if zen_port is not None:
-            providers["opencode"] = {
-                "options": {"baseURL": f"http://127.0.0.1:{zen_port}/v1"}
+    def fake_build_env(port_map, environ=None, project=None):
+        captured_kwargs["port_map"] = port_map
+        providers = {}
+        for name, port in sorted(port_map.items()):
+            providers[name] = {
+                "options": {"baseURL": f"http://127.0.0.1:{port}/v1"}
             }
         content = json.dumps({"provider": providers}, separators=(",", ":"))
         env = dict(environ or os.environ)
@@ -137,17 +133,21 @@ def test_wrap_opencode_includes_zen_when_authenticated(
     monkeypatch.setattr("headroom.cli.wrap._launch_tool", lambda **kw: None)
     monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: _FakePopen())
     monkeypatch.setattr(
-        "headroom.providers.opencode.build_launch_env", fake_build_env_with_zen
+        "headroom.providers.opencode.build_launch_env", fake_build_env
     )
 
     result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
 
     assert result.exit_code == 0
-    # The real has_zen_auth() returns True (user has zen auth),
-    # so zen_port should be 8788 (= port + 1).
-    assert captured_kwargs.get("zen_port") == 8788, (
-        f"Expected zen_port=8788, got {captured_kwargs.get('zen_port')}"
-    )
+    port_map = captured_kwargs.get("port_map", {})
+    assert isinstance(port_map, dict), f"Expected dict, got {type(port_map)}"
+    # opencode (zen) should be in the port_map (user has zen auth)
+    assert "opencode" in port_map, f"opencode missing from port_map: {sorted(port_map)}"
+    # opencode-go should also be there
+    assert "opencode-go" in port_map
+    # All providers should have integer ports
+    for name, port_val in port_map.items():
+        assert isinstance(port_val, int), f"{name} port should be int, got {type(port_val)}"
 
 
 def test_wrap_opencode_does_not_set_apikey(
@@ -156,20 +156,20 @@ def test_wrap_opencode_does_not_set_apikey(
     """The overlay must never include apiKey — OpenCode resolves keys independently."""
     captured: dict[str, object] = {}
 
-    def fake_launch(*, env, **kwargs) -> None:
-        captured["env"] = env
-
     monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
     monkeypatch.setattr(
         "headroom.cli.wrap._launch_tool",
         lambda **kw: captured.update(kw),
     )
     monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: None)
+    # Mock the upstream map to return only 3 providers with no apiKey
     monkeypatch.setattr(
-        "headroom.providers.opencode.has_zen_auth", lambda: False
-    )
-    monkeypatch.setattr(
-        "headroom.providers.opencode.discover_user_providers", lambda: {}
+        "headroom.providers.opencode.build_provider_upstream_map",
+        lambda: {
+            "anthropic": "https://api.anthropic.com/v1",
+            "deepseek": "https://api.deepseek.com/v1",
+            "openai": "https://api.openai.com/v1",
+        },
     )
     result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
 

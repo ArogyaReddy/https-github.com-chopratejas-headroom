@@ -72,19 +72,16 @@ alongside the modified file.
 **Unwrap** — checks both project AND global backup paths so either scope is
 restored. Runs `headroom unwrap opencode` from any directory to restore both.
 
-## Best Practices
+## Usage
 
-| You want to… | Command(s) | Notes |
-|---|---|---|
-| **Start coding now** | `headroom wrap opencode` | One command. Auto-discovers all providers. Proxy auto-stops on exit. |
-| **Use a specific model** | `headroom wrap opencode -- -m deepseek/deepseek-v4-flash` | Works in CLI mode too: add `"your question"` at the end. |
-| **Always-on background proxy (one provider)** | `headroom init -g opencode`<br>`headroom proxy --port 8787 &` | Two commands. Config is permanent. Proxy runs until `pkill -f "headroom proxy"`. |
-| **Per-project only** | `cd my-project`<br>`headroom init opencode`<br>`headroom proxy --port 8787 &` | Modifies `./opencode.json` only. Other projects unaffected. |
-| **Revert everything** | `headroom unwrap opencode` | Restores original `opencode.json` from `.headroom-bak` backup. |
-| **Check savings** | `bash ~/Desktop/headroom-check.sh` | Scans all active proxy ports. Shows per-provider compression breakdown. |
-
-> **If you remember one command**: `headroom wrap opencode`. It handles everything.
-> Switch to `init` + proxy only when you need permanent setup and use a single provider.
+| Scenario | Command(s) |
+|---|---|
+| Daily use | `headroom wrap opencode` |
+| CLI with a model | `headroom wrap opencode -- -m deepseek/deepseek-v4-flash` |
+| Persistent, single provider | `headroom init -g opencode`<br>`headroom proxy --port 8787 &` |
+| Per-project only | `headroom init opencode` |
+| Restore original config | `headroom unwrap opencode` |
+| Check savings | `bash ~/Desktop/headroom-check.sh` |
 
 ## Limitations
 

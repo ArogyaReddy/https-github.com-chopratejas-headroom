@@ -256,23 +256,20 @@ for v1.
 ### Quick start
 
 ```bash
-# The only command you need daily. Starts proxy, launches TUI, auto-cleanup.
 headroom wrap opencode
 ```
 
+Starts the proxy, injects the overlay, launches the TUI. Proxies stop on exit.
+
 ### Which command when
 
-| You want to… | Run this | What happens |
+| Scenario | Command | Notes |
 |---|---|---|
-| **Code now** — just start | `headroom wrap opencode` | One proxy per provider. Switch models mid-session. Proxy stops when you exit. |
-| **Use a specific model** | `headroom wrap opencode -- -m deepseek/deepseek-v4-flash "refactor this"` | Same as above, plus picks the model. |
-| **Always-on, one provider** | `headroom init -g opencode`<br>`headroom proxy --port 8787 &` | Two commands. Writes permanent config, then starts the proxy. Proxy runs until you `pkill` it. |
-| **Per-project only** | `cd my-project && headroom init opencode` | Only `./opencode.json` is modified. Other projects use their own config. |
-| **Revert to normal** | `headroom unwrap opencode` | Restores your `opencode.json` from backup. Like it never happened. |
-
-> **Recommendation**: Use `headroom wrap opencode` for daily coding. It auto-discovers
-> all your providers and gives each its own proxy. No config is modified permanently.
-> Use `headroom init -g opencode` only if you use a single provider and want zero-command startup.
+| **Daily use** | `headroom wrap opencode` | One proxy per upstream. Zero disk changes. |
+| **CLI with a model** | `headroom wrap opencode -- -m deepseek/deepseek-v4-flash` | Appends model to opencode args. |
+| **Persistent, single provider** | `headroom init -g opencode`<br>`headroom proxy --port 8787 &` | Modifies `~/.config/opencode/opencode.json`. Proxy runs separately. |
+| **Per-project only** | `headroom init opencode` | Modifies `./opencode.json` only. |
+| **Restore original config** | `headroom unwrap opencode` | Restores from `.headroom-bak` backup. |
 
 ### Check savings
 

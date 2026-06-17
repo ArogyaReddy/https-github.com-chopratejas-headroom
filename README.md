@@ -253,15 +253,24 @@ Providers that cannot be routed via a local proxy (`github-copilot`, `gitlab`
 known path mismatch (`/v1/` vs `/v1beta/`) and are documented as unsupported
 for v1.
 
-### Which command to use
+### Quick start
 
-| Command | Best for | Multi-provider? | Disk changes? |
-|---------|----------|:---:|:---:|
-| `headroom wrap opencode` | Daily use — TUI or CLI | ✅ One proxy per upstream | No (env var overlay) |
-| `headroom init opencode` | One-time setup, single-provider | ❌ All share one port | Yes (modifies opencode.json) |
-| `headroom install apply --target opencode` | Persistent, mixed providers | ❌ One port | Yes |
+```bash
+# The only command you need daily. Starts proxy, launches TUI, auto-cleanup.
+headroom wrap opencode
+```
 
-> **Recommendation**: Use `headroom wrap opencode` for daily sessions. It auto-discovers
+### Which command when
+
+| You want to… | Run this | What happens |
+|---|---|---|
+| **Code now** — just start | `headroom wrap opencode` | One proxy per provider. Switch models mid-session. Proxy stops when you exit. |
+| **Use a specific model** | `headroom wrap opencode -- -m deepseek/deepseek-v4-flash "refactor this"` | Same as above, plus picks the model. |
+| **Always-on, one provider** | `headroom init -g opencode`<br>`headroom proxy --port 8787 &` | Two commands. Writes permanent config, then starts the proxy. Proxy runs until you `pkill` it. |
+| **Per-project only** | `cd my-project && headroom init opencode` | Only `./opencode.json` is modified. Other projects use their own config. |
+| **Revert to normal** | `headroom unwrap opencode` | Restores your `opencode.json` from backup. Like it never happened. |
+
+> **Recommendation**: Use `headroom wrap opencode` for daily coding. It auto-discovers
 > all your providers and gives each its own proxy. No config is modified permanently.
 > Use `headroom init -g opencode` only if you use a single provider and want zero-command startup.
 

@@ -74,17 +74,17 @@ restored. Runs `headroom unwrap opencode` from any directory to restore both.
 
 ## Best Practices
 
-| Use case | Command | Why |
-|----------|---------|-----|
-| Daily coding with multiple providers | `headroom wrap opencode` | One proxy per upstream. Switch models mid-session. Auto-cleanup on exit. |
-| Single provider, zero-command startup | `headroom init -g opencode` + `headroom proxy --port 8787 &` | Config is permanent. Proxy must run separately. |
-| Per-project config only | `headroom init opencode` | Modifies `./opencode.json` only. Other projects unaffected. |
-| CI / automated scripts | `headroom proxy --port 8787 &` + `OPENCODE_CONFIG_CONTENT=... opencode run` | No TUI. Proxy runs in background. |
-| Check savings mid-session | `bash ~/Desktop/headroom-check.sh` | Scans all proxy ports, shows per-provider breakdown. |
+| You want to… | Command(s) | Notes |
+|---|---|---|
+| **Start coding now** | `headroom wrap opencode` | One command. Auto-discovers all providers. Proxy auto-stops on exit. |
+| **Use a specific model** | `headroom wrap opencode -- -m deepseek/deepseek-v4-flash` | Works in CLI mode too: add `"your question"` at the end. |
+| **Always-on background proxy (one provider)** | `headroom init -g opencode`<br>`headroom proxy --port 8787 &` | Two commands. Config is permanent. Proxy runs until `pkill -f "headroom proxy"`. |
+| **Per-project only** | `cd my-project`<br>`headroom init opencode`<br>`headroom proxy --port 8787 &` | Modifies `./opencode.json` only. Other projects unaffected. |
+| **Revert everything** | `headroom unwrap opencode` | Restores original `opencode.json` from `.headroom-bak` backup. |
+| **Check savings** | `bash ~/Desktop/headroom-check.sh` | Scans all active proxy ports. Shows per-provider compression breakdown. |
 
-> **Recommendation**: Start with `headroom wrap opencode`. It handles everything
-> automatically. Only switch to `init` if you need permanent config for a single
-> provider workflow.
+> **If you remember one command**: `headroom wrap opencode`. It handles everything.
+> Switch to `init` + proxy only when you need permanent setup and use a single provider.
 
 ## Limitations
 

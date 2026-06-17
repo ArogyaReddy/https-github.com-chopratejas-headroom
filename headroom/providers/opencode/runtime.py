@@ -1,8 +1,8 @@
 """OpenCode provider runtime.
 
-Phase 2 (v2): per-provider upstream routing via port-map overlay.
-Zero disk mutation, zero dependencies — overlay JSON is produced by stdlib
-``json.dumps`` and cleaned up by process exit.
+Per-provider upstream routing via port-map overlay.  Zero disk mutation,
+zero dependencies — overlay JSON is produced by stdlib ``json.dumps`` and
+cleaned up by process exit.
 
 Provider routing strategy
 -------------------------
@@ -42,6 +42,7 @@ the ``/v1`` path segment so the proxy's ``split_project_path`` can strip it:
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Mapping
 from pathlib import Path
@@ -72,7 +73,7 @@ _KNOWN_UPSTREAMS: dict[str, str] = {
 
 
 # ---------------------------------------------------------------------------
-# JSONC comment stripper (stdlib only — no commentjson dep for Phase 1 reading)
+# JSONC comment stripper (stdlib only — no commentjson dependency)
 # ---------------------------------------------------------------------------
 
 _JSONC_LINE_COMMENT = re.compile(r"//.*$", re.MULTILINE)
@@ -183,10 +184,6 @@ def build_provider_upstream_map() -> dict[str, str]:
             # The user can add them via opencode.json with a baseURL or
             # contribute upstream defaults to _KNOWN_UPSTREAMS.
 
-    # ---- 3. Known defaults for configured-but-not-explicit providers ----
-    # Providers that have API keys but no explicit upstream get the default.
-    # This covers anthropic, openai, deepseek, google, etc.
-
     return upstreams
 
 
@@ -194,8 +191,10 @@ def has_zen_auth() -> bool:
     """Return ``True`` if the user has an ``opencode`` or ``opencode-go``
     API key in ``auth.json`` (i.e. a Zen/Go subscription).
 
-    Convenience wrapper — ``build_provider_upstream_map()`` already
-    covers this, but this function is used by install.py for quick checks.
+    Convenience wrapper — ``build_provider_upstream_map()`` is the
+    primary API.  This function remains for install.py compatibility.
+
+    TODO: remove when install.py switches to build_provider_upstream_map().
     """
     auth_path = Path.home() / ".local" / "share" / "opencode" / "auth.json"
     if not auth_path.exists():
@@ -307,7 +306,7 @@ def build_launch_env(
     Sets ``OPENCODE_CONFIG_CONTENT`` to a JSON overlay that routes
     each provider to its dedicated proxy port.
     """
-    env = dict(environ or __import__("os").environ)
+    env = dict(environ or os.environ)
     overlay = build_overlay(port_map, project=project)
     content = json.dumps(overlay, separators=(",", ":"))
     env["OPENCODE_CONFIG_CONTENT"] = content

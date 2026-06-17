@@ -46,11 +46,20 @@ def build_overlay(port: int, project: str | None = None) -> dict:
     """
     url = proxy_base_url(port)
     if project:
-        parts = urlsplit(url)
-        prefixed = f"/p/{quote(project, safe='')}{parts.path}"
-        url = urlunsplit(parts._replace(path=prefixed.rstrip("/")))
-        # Prefix must come before the API path segment so the proxy's
-        # split_project_path can locate and strip it from incoming requests.
+        # Match the proxy-side contract: sanitize_project_name validates
+        # and normalises the project name before embedding it in the URL.
+        # A project name that fails sanitisation (empty after stripping,
+        # non-printable characters) is silently dropped — the overlay
+        # uses the bare proxy URL without a /p/ prefix.
+        from headroom.proxy.savings_tracker import sanitize_project_name
+
+        name = sanitize_project_name(project)
+        if name is not None:
+            parts = urlsplit(url)
+            prefixed = f"/p/{quote(name, safe='')}{parts.path}"
+            url = urlunsplit(parts._replace(path=prefixed.rstrip("/")))
+            # Prefix must come before the API path segment so the proxy's
+            # split_project_path can locate and strip it from incoming requests.
 
     return {
         "provider": {

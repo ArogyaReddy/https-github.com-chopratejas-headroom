@@ -58,6 +58,7 @@ def _find_config(scope: str = "project") -> tuple[Path, dict] | None:
     """
     cjson = _commentjson()
     candidates = _SCOPE_CANDIDATES.get(scope, _SCOPE_CANDIDATES["project"])
+    # Only "project" and "global" are used by apply_provider_scope.
     for candidate in candidates:
         p = Path(candidate).expanduser()
         if p.exists():
@@ -69,18 +70,35 @@ def _find_config(scope: str = "project") -> tuple[Path, dict] | None:
 def _surgical_merge(config: dict, port: int) -> dict:
     """Modify only ``provider.anthropic/openai.options.baseURL``. Preserves everything else.
 
-    Guards against malformed config where a provider value is a non-dict
-    (e.g. a string like ``"disabled"``) — those are silently skipped rather
-    than crashing with an ``AttributeError`` on ``setdefault``.
+    Defends against every malformed config shape the merge could encounter:
+    - ``"provider": null`` — container is non-dict, bail out.
+    - ``"provider": {"anthropic": null}`` — JSON null value, replace with dict.
+    - ``"provider": {"anthropic": {"options": "disabled"}}`` — non-dict options, skip.
+    - Individual provider value being a non-dict string/list — skip.
     """
-    providers = config.setdefault("provider", {})
+    providers = config.get("provider")
+    if not isinstance(providers, dict):
+        return config  # Malformed container — leave unchanged, do not crash
+
     url = proxy_base_url(port)
     for name in ("anthropic", "openai"):
         prov = providers.get(name)
-        if prov is not None and not isinstance(prov, dict):
-            continue  # Malformed entry (non-dict) — leave as-is, don't crash
-        opts = providers.setdefault(name, {}).setdefault("options", {})
-        opts["baseURL"] = url  # Overwrite baseURL, leave other option fields intact
+
+        # JSON null or absent: create a fresh dict entry.
+        if prov is None:
+            providers[name] = {"options": {"baseURL": url}}
+            continue
+
+        # Non-dict value (string, list, int): leave as-is.
+        if not isinstance(prov, dict):
+            continue
+
+        # Dict value: merge baseURL into options.
+        opts = prov.get("options")
+        if not isinstance(opts, dict):
+            prov["options"] = {"baseURL": url}
+        else:
+            opts["baseURL"] = url
     return config
 
 
@@ -95,6 +113,7 @@ def apply_provider_scope(manifest: DeploymentManifest) -> ManagedMutation | None
         return None
 
     # Auto-detect location: project first, then global.
+    found: tuple[Path, dict] | None = None
     for scope in ("project", "global"):
         found = _find_config(scope)
         if found is not None:
@@ -124,7 +143,7 @@ def apply_provider_scope(manifest: DeploymentManifest) -> ManagedMutation | None
 def revert_provider_scope(mutation: ManagedMutation, manifest: DeploymentManifest) -> None:
     """Restore opencode.json from the pre-install backup, then delete it."""
     del manifest
-    if not mutation.path or "backup" not in mutation.data:
+    if mutation.path is None or "backup" not in mutation.data:
         return
     backup = Path(mutation.data["backup"])
     if not backup.exists():

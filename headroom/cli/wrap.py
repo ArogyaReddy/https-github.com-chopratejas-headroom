@@ -374,7 +374,7 @@ def _start_proxy(
     # Ensure proxy subprocess uses UTF-8 (Windows defaults to cp1252)
     proxy_env = os.environ.copy()
     proxy_env["PYTHONIOENCODING"] = "utf-8"
-    if agent_type in {"claude", "codex", "cursor", "opencode"}:
+    if agent_type in _AGENT_SAVINGS_WRAP_AGENTS:
         apply_agent_savings_env_defaults(proxy_env)
 
     # Tell the proxy which agent is being wrapped (for traffic learning output)
@@ -4755,8 +4755,12 @@ def unwrap_opencode(port: int, no_stop_proxy: bool) -> None:
     click.echo()
 
     for candidate in (
+        # Project-level backups (created by install --scope project)
         Path.cwd() / "opencode.json.headroom-bak",
         Path.cwd() / "opencode.jsonc.headroom-bak",
+        # Global backups (created by install with auto-detected global config)
+        Path.home() / ".config" / "opencode" / "opencode.json.headroom-bak",
+        Path.home() / ".config" / "opencode" / "opencode.jsonc.headroom-bak",
     ):
         if candidate.exists():
             target = candidate.with_suffix("")  # strip .headroom-bak

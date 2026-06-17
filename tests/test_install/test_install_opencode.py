@@ -143,6 +143,57 @@ def test_surgical_merge_handles_missing_provider_key(tmp_path: Path) -> None:
     assert merged["provider"]["openai"]["options"]["baseURL"] == "http://127.0.0.1:8787/v1"
 
 
+def test_surgical_merge_handles_null_provider_container(tmp_path: Path) -> None:
+    """Config with 'provider': null must not crash."""
+    config: dict = {"$schema": "https://opencode.ai/config.json", "provider": None}  # type: ignore[dict-item]
+    from headroom.providers.opencode.install import _surgical_merge
+
+    merged = _surgical_merge(config, port=8787)
+    assert merged["provider"] is None
+
+
+def test_surgical_merge_handles_non_dict_provider_container(tmp_path: Path) -> None:
+    """Config with 'provider': 'disabled' (string, not dict) must not crash."""
+    config: dict = {"$schema": "https://opencode.ai/config.json", "provider": "disabled"}  # type: ignore[dict-item]
+    from headroom.providers.opencode.install import _surgical_merge
+
+    merged = _surgical_merge(config, port=8787)
+    assert merged["provider"] == "disabled"
+
+
+def test_surgical_merge_handles_null_sub_provider(tmp_path: Path) -> None:
+    """Provider entry set to JSON null must not crash — replaces with dict."""
+    config = _opencode_config()
+    config["provider"]["anthropic"] = None  # type: ignore[dict-item]
+
+    from headroom.providers.opencode.install import _surgical_merge
+
+    merged = _surgical_merge(config, port=8787)
+    assert merged["provider"]["anthropic"] == {"options": {"baseURL": "http://127.0.0.1:8787/v1"}}
+
+
+def test_surgical_merge_handles_non_dict_options(tmp_path: Path) -> None:
+    """Provider options set to a non-dict must not crash — replaced with fresh dict."""
+    config = _opencode_config()
+    config["provider"]["anthropic"] = {"options": "incomplete"}  # type: ignore[dict-item]
+
+    from headroom.providers.opencode.install import _surgical_merge
+
+    merged = _surgical_merge(config, port=8787)
+    assert merged["provider"]["anthropic"]["options"] == {"baseURL": "http://127.0.0.1:8787/v1"}
+
+
+def test_surgical_merge_handles_provider_list_value(tmp_path: Path) -> None:
+    """Provider set to a list (e.g. []) must not crash — left as-is."""
+    config = _opencode_config()
+    config["provider"]["anthropic"] = []  # type: ignore[dict-item]
+
+    from headroom.providers.opencode.install import _surgical_merge
+
+    merged = _surgical_merge(config, port=8787)
+    assert merged["provider"]["anthropic"] == []
+
+
 # ---------------------------------------------------------------------------
 # apply / revert cycle
 # ---------------------------------------------------------------------------
@@ -286,3 +337,52 @@ def test_build_install_env_returns_empty_dict() -> None:
 
     result = build_install_env(port=8787, backend="anthropic")
     assert result == {}
+
+
+def test_double_apply_does_not_clobber_backup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second apply leaves the original backup intact (created on first apply only)."""
+    config = _opencode_config()
+    config_path = tmp_path / "opencode.json"
+    config_path.write_text(json.dumps(config, indent=2))
+    monkeypatch.chdir(tmp_path)
+
+    from headroom.providers.opencode.install import apply_provider_scope
+
+    manifest = _make_manifest()
+
+    first = apply_provider_scope(manifest)
+    backup = tmp_path / "opencode.json.headroom-bak"
+    first_backup = backup.read_text()
+
+    second = apply_provider_scope(manifest)
+    second_backup = backup.read_text()
+
+    assert first_backup == second_backup, "Backup should not be overwritten on second apply"
+    assert first is not None
+    assert second is not None
+
+
+def test_double_revert_is_safe_noop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Second revert is a safe no-op after the first revert deleted the backup."""
+    config = _opencode_config()
+    config_path = tmp_path / "opencode.json"
+    config_path.write_text(json.dumps(config, indent=2))
+    monkeypatch.chdir(tmp_path)
+
+    from headroom.providers.opencode.install import apply_provider_scope, revert_provider_scope
+
+    manifest = _make_manifest()
+    mutation = apply_provider_scope(manifest)
+    assert mutation is not None
+
+    # First revert: restores + deletes backup
+    revert_provider_scope(mutation, manifest)
+    assert json.loads(config_path.read_text()) == config
+
+    # Second revert: backup missing → safe no-op
+    revert_provider_scope(mutation, manifest)
+    assert json.loads(config_path.read_text()) == config

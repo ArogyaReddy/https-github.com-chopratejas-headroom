@@ -818,36 +818,6 @@ def _init_openclaw(*, global_scope: bool, port: int) -> None:
         raise SystemExit(result.returncode)
 
 
-def _init_opencode(*, global_scope: bool, port: int) -> None:
-    """Ensure OpenCode persistent config routing is applied.
-
-    Calls ``apply_provider_scope`` with the correct config path scope.
-    When ``global_scope`` is True, only ``~/.config/opencode/`` is checked.
-    When False, only ``./opencode.json`` in the current project.
-    """
-    from headroom.install.models import DeploymentManifest
-    from headroom.providers.opencode.install import apply_provider_scope
-
-    scope = "global" if global_scope else "project"
-    manifest = DeploymentManifest(
-        profile="init-opencode",
-        preset="persistent-service",
-        runtime_kind="python",
-        supervisor_kind="service",
-        scope="provider",  # Must be "provider" for apply_provider_scope
-        provider_mode="manual",
-        targets=["opencode"],
-        port=port,
-        host="127.0.0.1",
-        backend="anthropic",
-    )
-    result = apply_provider_scope(manifest, opcode_config_scope=scope)
-    if result is not None:
-        click.echo(f"Configured OpenCode ({scope} scope).")
-    else:
-        click.echo(f"No opencode.json found in {scope} scope. Nothing to configure.")
-
-
 def _run_init_targets(
     *,
     targets: list[str],
@@ -887,8 +857,6 @@ def _run_init_targets(
             _init_codex(global_scope=global_scope, profile=profile, port=port)
         elif target == "openclaw":
             _init_openclaw(global_scope=global_scope, port=port)
-        elif target == "opencode":
-            _init_opencode(global_scope=global_scope, port=port)
 
     # Register the headroom MCP server with every targeted agent that has
     # a registrar implemented. Wave 1 covers Claude Code; subsequent waves
@@ -1039,21 +1007,6 @@ def init_openclaw(ctx: click.Context) -> None:
     """Install the durable OpenClaw Headroom plugin."""
     _run_init_targets(
         targets=["openclaw"],
-        global_scope=bool(_ctx_value(ctx, "global_scope")),
-        port=int(_ctx_value(ctx, "port") or 8787),
-        backend=str(_ctx_value(ctx, "backend") or "anthropic"),
-        anyllm_provider=_ctx_value(ctx, "anyllm_provider"),
-        region=_ctx_value(ctx, "region"),
-        memory=bool(_ctx_value(ctx, "memory")),
-    )
-
-
-@init.command("opencode")
-@click.pass_context
-def init_opencode(ctx: click.Context) -> None:
-    """Install OpenCode durable hooks and provider routing."""
-    _run_init_targets(
-        targets=["opencode"],
         global_scope=bool(_ctx_value(ctx, "global_scope")),
         port=int(_ctx_value(ctx, "port") or 8787),
         backend=str(_ctx_value(ctx, "backend") or "anthropic"),

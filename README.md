@@ -267,8 +267,6 @@ Starts the proxy, injects the overlay, launches the TUI. Proxies stop on exit.
 |---|---|---|
 | **Daily use** | `headroom wrap opencode` | One proxy per upstream. Zero disk changes. |
 | **CLI with a model** | `headroom wrap opencode -- -m deepseek/deepseek-v4-flash` | Appends model to opencode args. |
-| **Persistent, single provider** | `headroom init -g opencode`<br>`headroom proxy --port 8787 &` | Modifies `~/.config/opencode/opencode.json`. Proxy runs separately. |
-| **Per-project only** | `headroom init opencode` | Modifies `./opencode.json` only. |
 | **Restore original config** | `headroom unwrap opencode` | Restores from `.headroom-bak` backup. |
 
 ### Check savings

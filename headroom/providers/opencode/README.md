@@ -36,8 +36,7 @@ headroom wrap opencode
 
 | Feature | Mechanism |
 |---------|-----------|
-| Init (durable) | `headroom init opencode [-g]` — one-time setup, persists across sessions |
-| Wrap (transient) | `headroom wrap opencode` — overlay via env var, zero disk mutation |
+| Wrap (transient) | `headroom wrap opencode` — overlay via env var, zero disk mutation, per-provider ports |
 | Unwrap | `headroom unwrap opencode` — restores `.headroom-bak` backup |
 | Persistent install | `headroom install apply --target opencode` — surgical JSONC merge |
 | Per-provider ports | Each unique upstream gets its own proxy port (v2) |
@@ -48,29 +47,22 @@ headroom wrap opencode
 
 ## Config Scope (Project vs Global)
 
-OpenCode reads config from a precedence stack. Headroom's provider discovery and
-persistent install respect the same locations:
+OpenCode reads config from a precedence stack. Headroom's persistent install
+respects the same locations:
 
 | Scope | Path | Used by |
 |-------|------|---------|
 | **Project** | `./opencode.json`, `./opencode.jsonc` | Auto-discovered first. Only affects the current project. |
-| **Global** | `~/.config/opencode/opencode.json`, `~/.config/opencode/opencode.jsonc` | Fallback if no project config exists. Affects all projects. |
+| **Global** | `~/.config/opencode/opencode.json`, `~/.config/opencode/opencode.jsonc` | Fallback if no project config exists. |
 
 **Search order**: project first → global fallback. First found wins.
 
 **Wrap (transient)** — never touches disk. Uses `OPENCODE_CONFIG_CONTENT` env var
 (highest config precedence). No scope awareness needed.
 
-**Init (durable)** — `headroom init opencode` for project-local, `headroom init -g opencode`
-for global. Calls `apply_provider_scope` with the selected config path scope.
-First-time setup that persists across terminal sessions.
-
-**Install (persistent)** — `apply_provider_scope` searches project then global,
-merges into whichever config file is found first. Creates `.headroom-bak` backup
-alongside the modified file.
-
-**Unwrap** — checks both project AND global backup paths so either scope is
-restored. Runs `headroom unwrap opencode` from any directory to restore both.
+**Install (persistent)** — `headroom install apply --target opencode` auto-detects
+the config location (project first, global fallback), surgically merges baseURLs,
+and creates a `.headroom-bak` backup.
 
 ## Usage
 
@@ -78,8 +70,6 @@ restored. Runs `headroom unwrap opencode` from any directory to restore both.
 |---|---|
 | Daily use | `headroom wrap opencode` |
 | CLI with a model | `headroom wrap opencode -- -m deepseek/deepseek-v4-flash` |
-| Persistent, single provider | `headroom init -g opencode`<br>`headroom proxy --port 8787 &` |
-| Per-project only | `headroom init opencode` |
 | Restore original config | `headroom unwrap opencode` |
 | Check savings | `bash ~/Desktop/headroom-check.sh` |
 
@@ -89,8 +79,7 @@ restored. Runs `headroom unwrap opencode` from any directory to restore both.
 
 | Limitation | Detail | Workaround |
 |------------|--------|------------|
-| **Init: single upstream** | `headroom init opencode` routes all providers to one port with one backend. API keys for providers other than the backend's will fail (e.g. MIMO key sent to Anthropic). | Use `headroom wrap opencode` for multi-provider. Or start the proxy with the correct upstream: `OPENAI_TARGET_API_URL=https://... headroom proxy --port 8787 &` |
-| **Wrap: proxies stop on exit** | `headroom wrap opencode` ties proxy lifetime to opencode. Closing opencode = proxies stop. Multiple concurrent opencode sessions need a standalone proxy. | Start proxy separately: `headroom proxy --port 8787 &`, then `OPENCODE_CONFIG_CONTENT=... opencode` for each session. See **Usage** table above. |
+| **Wrap: proxies stop on exit** | `headroom wrap opencode` ties proxy lifetime to opencode. Closing opencode = proxies stop. | Start proxy separately for multiple sessions: `headroom proxy --port 8787 &`, then `OPENCODE_CONFIG_CONTENT=... opencode` each time. |
 | **OAuth providers** | `github-copilot`, `gitlab` use OAuth — cannot be re-pointed to local proxy. | Excluded from overlay automatically. |
 | **Gemini via Zen** | Path mismatch: `/v1/models/` vs proxy's `/v1beta/models/` (3/45 Zen models). Requests still succeed through catch-all passthrough but without Gemini-specific compression. | Use direct Google provider instead. |
 | **APIs without `/v1` prefix** | DeepSeek's native endpoint is `/chat/completions` (no `/v1`). Proxy appends `/v1/chat/completions`. DeepSeek accepts both — not all providers do. | Documented in `_KNOWN_UPSTREAMS`. |
@@ -108,7 +97,7 @@ restored. Runs `headroom unwrap opencode` from any directory to restore both.
 
 | Dependency | Required for | Installed via |
 |------------|-------------|--------------|
-| `commentjson` | Persistent install (`apply`, `init`) | `pip install headroom-ai[reports]` |
+| `commentjson` | Persistent install (`headroom install apply`) | `pip install headroom-ai[reports]` |
 | Standard library only | Transient wrap (`OPENCODE_CONFIG_CONTENT`) | No extras needed |
 
 ## Troubleshooting
@@ -117,9 +106,8 @@ restored. Runs `headroom unwrap opencode` from any directory to restore both.
 
 The proxy is forwarding your provider's API key to the wrong upstream. Check:
 
-1. **Which command did you use?** If `headroom init`, all providers share port 8787 → one upstream. The proxy forwards every key to that upstream.
-2. **Fix**: use `headroom wrap opencode` instead. It starts one proxy per upstream so each provider's key reaches the correct API.
-3. **Or**: restart the proxy with your provider's upstream:
+1. **Run `headroom wrap opencode` instead of a plain proxy.** Wrap starts one proxy per upstream so each provider's key reaches the correct API.
+2. **Or**: restart the proxy with your provider's upstream:
    ```bash
    pkill -f "headroom proxy"
    OPENAI_TARGET_API_URL=https://api.deepseek.com headroom proxy --port 8787 &

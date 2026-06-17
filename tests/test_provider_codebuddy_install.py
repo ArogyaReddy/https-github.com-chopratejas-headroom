@@ -77,7 +77,8 @@ def test_apply_provider_scope_creates_settings_if_missing(monkeypatch, tmp_path:
 
 
 def test_apply_provider_scope_returns_none_for_non_provider_scope(
-    monkeypatch, tmp_path: Path,
+    monkeypatch,
+    tmp_path: Path,
 ) -> None:
     manifest = DeploymentManifest(
         profile="default",

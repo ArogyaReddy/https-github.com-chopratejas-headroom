@@ -209,24 +209,37 @@ class TestCodeBuddyPlugin:
         project_dir.mkdir()
         jsonl = project_dir / "session.jsonl"
         jsonl.write_text(
-            json.dumps({
-                "type": "assistant",
-                "message": {
-                    "content": [
-                        {"type": "tool_use", "id": "tc_1", "name": "Bash", "input": {"command": "ls"}}
-                    ],
-                    "usage": {"input_tokens": 10, "output_tokens": 5},
-                },
-            })
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_use",
+                                "id": "tc_1",
+                                "name": "Bash",
+                                "input": {"command": "ls"},
+                            }
+                        ],
+                        "usage": {"input_tokens": 10, "output_tokens": 5},
+                    },
+                }
+            )
             + "\n"
-            + json.dumps({
-                "type": "user",
-                "message": {
-                    "content": [
-                        {"type": "tool_result", "tool_use_id": "tc_1", "content": "file1\nfile2"}
-                    ]
-                },
-            })
+            + json.dumps(
+                {
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "tc_1",
+                                "content": "file1\nfile2",
+                            }
+                        ]
+                    },
+                }
+            )
             + "\n"
         )
         project = ProjectInfo(name="test", project_path=tmp_path, data_path=project_dir)
@@ -253,24 +266,28 @@ class TestCodeBuddyPlugin:
         project_dir.mkdir()
         for i in range(3):
             (project_dir / f"session_{i}.jsonl").write_text(
-                json.dumps({
-                    "type": "assistant",
-                    "message": {
-                        "content": [
-                            {"type": "tool_use", "id": f"tc_{i}", "name": "Read", "input": {}}
-                        ],
-                        "usage": {"input_tokens": 5, "output_tokens": 3},
-                    },
-                })
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "message": {
+                            "content": [
+                                {"type": "tool_use", "id": f"tc_{i}", "name": "Read", "input": {}}
+                            ],
+                            "usage": {"input_tokens": 5, "output_tokens": 3},
+                        },
+                    }
+                )
                 + "\n"
-                + json.dumps({
-                    "type": "user",
-                    "message": {
-                        "content": [
-                            {"type": "tool_result", "tool_use_id": f"tc_{i}", "content": "data"}
-                        ]
-                    },
-                })
+                + json.dumps(
+                    {
+                        "type": "user",
+                        "message": {
+                            "content": [
+                                {"type": "tool_result", "tool_use_id": f"tc_{i}", "content": "data"}
+                            ]
+                        },
+                    }
+                )
                 + "\n"
             )
         project = ProjectInfo(name="multi", project_path=tmp_path, data_path=project_dir)
@@ -292,10 +309,12 @@ class TestCodeBuddyPlugin:
     def test_scan_session_extracts_user_events(self, tmp_path: Path) -> None:
         jsonl = tmp_path / "session.jsonl"
         jsonl.write_text(
-            json.dumps({
-                "type": "user",
-                "message": {"content": "Hello, please help me"},
-            })
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {"content": "Hello, please help me"},
+                }
+            )
             + "\n"
         )
         plugin = CodeBuddyPlugin(codebuddy_dir=tmp_path)
@@ -306,12 +325,14 @@ class TestCodeBuddyPlugin:
     def test_scan_session_extracts_interruption(self, tmp_path: Path) -> None:
         jsonl = tmp_path / "session.jsonl"
         jsonl.write_text(
-            json.dumps({
-                "type": "user",
-                "message": {
-                    "content": [{"type": "text", "text": "[Request interrupted by user"}]
-                },
-            })
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {
+                        "content": [{"type": "text", "text": "[Request interrupted by user"}]
+                    },
+                }
+            )
             + "\n"
         )
         plugin = CodeBuddyPlugin(codebuddy_dir=tmp_path)
@@ -322,29 +343,33 @@ class TestCodeBuddyPlugin:
     def test_scan_session_error_content(self, tmp_path: Path) -> None:
         jsonl = tmp_path / "session.jsonl"
         jsonl.write_text(
-            json.dumps({
-                "type": "assistant",
-                "message": {
-                    "content": [
-                        {"type": "tool_use", "id": "tc_1", "name": "Bash", "input": {}}
-                    ],
-                    "usage": {"input_tokens": 5, "output_tokens": 3},
-                },
-            })
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "message": {
+                        "content": [
+                            {"type": "tool_use", "id": "tc_1", "name": "Bash", "input": {}}
+                        ],
+                        "usage": {"input_tokens": 5, "output_tokens": 3},
+                    },
+                }
+            )
             + "\n"
-            + json.dumps({
-                "type": "user",
-                "message": {
-                    "content": [
-                        {
-                            "type": "tool_result",
-                            "tool_use_id": "tc_1",
-                            "content": "Error: command not found",
-                            "is_error": True,
-                        }
-                    ]
-                },
-            })
+            + json.dumps(
+                {
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": "tc_1",
+                                "content": "Error: command not found",
+                                "is_error": True,
+                            }
+                        ]
+                    },
+                }
+            )
             + "\n"
         )
         plugin = CodeBuddyPlugin(codebuddy_dir=tmp_path)

@@ -646,7 +646,10 @@ def _remove_codebuddy_rtk_hooks(settings_path: Path | None = None) -> bool:
                     isinstance(item, dict)
                     and "rtk" in str(item.get("command", "")).lower()
                     and ("hook" in str(item.get("command", "")).lower())
-                    and ("claude" in str(item.get("command", "")).lower() or "codebuddy" in str(item.get("command", "")).lower())
+                    and (
+                        "claude" in str(item.get("command", "")).lower()
+                        or "codebuddy" in str(item.get("command", "")).lower()
+                    )
                 )
             ]
             if len(retained_hooks) != len(hook_items):

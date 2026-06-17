@@ -540,9 +540,7 @@ class TestCodeBuddyAdapter:
 
     @pytest.mark.asyncio
     async def test_read_memories_skips_empty_body(self, memory_dir):
-        (memory_dir / "empty.md").write_text(
-            "---\nname: Empty\ntype: project\n---\n\n"
-        )
+        (memory_dir / "empty.md").write_text("---\nname: Empty\ntype: project\n---\n\n")
 
         adapter = CodeBuddyAdapter(memory_dir)
         mems = await adapter.read_memories()
@@ -605,6 +603,7 @@ class TestCodeBuddyAdapter:
         body = "Project uses FastAPI"
         existing.write_text(f"{fm}\n\n{body}\n")
         import hashlib
+
         content_hash = hashlib.sha256(body.strip().encode()).hexdigest()[:16]
 
         written = await adapter.write_memories(
@@ -837,7 +836,9 @@ class TestCrossAgentInterop:
         assert "FastAPI" in agents_content or "8787" in agents_content
 
     @pytest.mark.asyncio
-    async def test_claude_saves_codebuddy_finds(self, backend, claude_dir, codebuddy_dir, state_path):
+    async def test_claude_saves_codebuddy_finds(
+        self, backend, claude_dir, codebuddy_dir, state_path
+    ):
         """Memory saved in Claude's files appears in CodeBuddy's memory dir after sync."""
         fm = "---\nname: Linting\ndescription: use ruff\ntype: project\n---"
         (claude_dir / "linting.md").write_text(f"{fm}\n\nAlways use ruff for linting\n")
@@ -856,7 +857,9 @@ class TestCrossAgentInterop:
         assert "ruff" in all_content
 
     @pytest.mark.asyncio
-    async def test_codebuddy_saves_claude_finds(self, backend, claude_dir, codebuddy_dir, state_path):
+    async def test_codebuddy_saves_claude_finds(
+        self, backend, claude_dir, codebuddy_dir, state_path
+    ):
         """Memory saved in CodeBuddy's files appears in Claude's memory dir after sync."""
         fm = "---\nname: Port\ndescription: default port\ntype: project\n---"
         (codebuddy_dir / "port.md").write_text(f"{fm}\n\nDefault port is 8787\n")

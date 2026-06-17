@@ -50,7 +50,9 @@ def test_wrap_codebuddy_no_context_tool(runner: CliRunner) -> None:
         patch("headroom.cli.wrap._setup_lean_ctx_agent") as setup_lean,
         patch("headroom.cli.wrap._ensure_proxy", return_value=fake_proxy),
         patch("headroom.cli.wrap._setup_headroom_mcp"),
-        patch("headroom.cli.wrap._codebuddy_proxy_base_url", return_value="http://127.0.0.1:8787/v2"),
+        patch(
+            "headroom.cli.wrap._codebuddy_proxy_base_url", return_value="http://127.0.0.1:8787/v2"
+        ),
         patch("headroom.cli.wrap.shutil.which", return_value="/usr/local/bin/codebuddy"),
         patch("subprocess.run", return_value=_mock_run_success()),
     ):
@@ -70,7 +72,9 @@ def test_wrap_codebuddy_with_rtk(runner: CliRunner) -> None:
         patch("headroom.cli.wrap._setup_rtk_for_codebuddy") as setup_rtk,
         patch("headroom.cli.wrap._ensure_proxy", return_value=fake_proxy),
         patch("headroom.cli.wrap._setup_headroom_mcp"),
-        patch("headroom.cli.wrap._codebuddy_proxy_base_url", return_value="http://127.0.0.1:8787/v2"),
+        patch(
+            "headroom.cli.wrap._codebuddy_proxy_base_url", return_value="http://127.0.0.1:8787/v2"
+        ),
         patch("headroom.cli.wrap.shutil.which", return_value="/usr/local/bin/codebuddy"),
         patch("subprocess.run", return_value=_mock_run_success()),
         patch("headroom.cli.wrap._selected_context_tool", return_value="rtk"),
@@ -90,7 +94,9 @@ def test_wrap_codebuddy_no_mcp(runner: CliRunner) -> None:
         patch("headroom.cli.wrap._setup_rtk_for_codebuddy"),
         patch("headroom.cli.wrap._ensure_proxy", return_value=fake_proxy),
         patch("headroom.cli.wrap._setup_headroom_mcp") as register_mcp,
-        patch("headroom.cli.wrap._codebuddy_proxy_base_url", return_value="http://127.0.0.1:8787/v2"),
+        patch(
+            "headroom.cli.wrap._codebuddy_proxy_base_url", return_value="http://127.0.0.1:8787/v2"
+        ),
         patch("headroom.cli.wrap.shutil.which", return_value="/usr/local/bin/codebuddy"),
         patch("subprocess.run", return_value=_mock_run_success()),
         patch("headroom.cli.wrap._selected_context_tool", return_value="rtk"),
@@ -111,7 +117,9 @@ def test_wrap_codebuddy_no_serena(runner: CliRunner) -> None:
         patch("headroom.cli.wrap._ensure_proxy", return_value=fake_proxy),
         patch("headroom.cli.wrap._setup_headroom_mcp"),
         patch("headroom.cli.wrap._setup_serena_mcp") as register_serena,
-        patch("headroom.cli.wrap._codebuddy_proxy_base_url", return_value="http://127.0.0.1:8787/v2"),
+        patch(
+            "headroom.cli.wrap._codebuddy_proxy_base_url", return_value="http://127.0.0.1:8787/v2"
+        ),
         patch("headroom.cli.wrap.shutil.which", return_value="/usr/local/bin/codebuddy"),
         patch("subprocess.run", return_value=_mock_run_success()),
         patch("headroom.cli.wrap._selected_context_tool", return_value="rtk"),

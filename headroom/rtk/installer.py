@@ -216,7 +216,9 @@ def register_codebuddy_hooks(rtk_path: Path | None = None) -> bool:
         if result.returncode == 0:
             logger.info("rtk hooks registered in CodeBuddy (native --agent codebuddy)")
             return True
-        logger.debug("rtk init --agent codebuddy failed, falling back to manual: %s", result.stderr.strip())
+        logger.debug(
+            "rtk init --agent codebuddy failed, falling back to manual: %s", result.stderr.strip()
+        )
     except Exception as e:
         logger.debug("rtk init --agent codebuddy error, falling back to manual: %s", e)
 
@@ -272,13 +274,17 @@ def _register_codebuddy_hooks_manual(rtk_path: Path | None = None) -> bool:
     )
 
     if not already_registered:
-        pre_tool_use.append({
-            "matcher": "Bash",
-            "hooks": [{
-                "type": "command",
-                "command": hook_command,
-            }],
-        })
+        pre_tool_use.append(
+            {
+                "matcher": "Bash",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": hook_command,
+                    }
+                ],
+            }
+        )
         hooks["PreToolUse"] = pre_tool_use
         payload["hooks"] = hooks
         path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")

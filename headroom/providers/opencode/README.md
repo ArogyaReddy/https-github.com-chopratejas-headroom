@@ -85,14 +85,65 @@ restored. Runs `headroom unwrap opencode` from any directory to restore both.
 
 ## Limitations
 
+### Routing
+
 | Limitation | Detail | Workaround |
 |------------|--------|------------|
-| **OAuth providers** | `github-copilot`, `gitlab` use OAuth — cannot be re-pointed to local proxy | Excluded from overlay automatically |
-| **Gemini via Zen** | Path mismatch: `/v1/models/` vs proxy's `/v1beta/models/` (3/45 models) | Use direct Google provider instead |
-| **Shared upstream port** | Providers on the same port share one upstream — mixing providers with different backends on port 8787 routes all through one backend | v2 assigns one port per unique upstream |
-| **APIs without `/v1`** | Providers like DeepSeek use `/chat/completions` (no `/v1`). Proxy appends `/v1/chat/completions`. DeepSeek accepts both — not all providers do. | Documented in `_KNOWN_UPSTREAMS` |
-| **commentjson required** | Persistent install needs `commentjson` (in `[reports]` extra). Wrap-only needs no deps. | `pip install headroom-ai[reports]` |
-| **MiniMax providers** | `minimax`, `minimax-coding-plan`, `minimax-cn-coding-plan` in auth.json have no known upstream defaults. | Add to `_KNOWN_UPSTREAMS` or configure in `opencode.json` |
+| **Init: single upstream** | `headroom init opencode` routes all providers to one port with one backend. API keys for providers other than the backend's will fail (e.g. MIMO key sent to Anthropic). | Use `headroom wrap opencode` for multi-provider. Or start the proxy with the correct upstream: `OPENAI_TARGET_API_URL=https://... headroom proxy --port 8787 &` |
+| **Wrap: proxies stop on exit** | `headroom wrap opencode` ties proxy lifetime to opencode. Closing opencode = proxies stop. Multiple concurrent opencode sessions need a standalone proxy. | Start proxy separately: `headroom proxy --port 8787 &`, then `OPENCODE_CONFIG_CONTENT=... opencode` for each session. See **Usage** table above. |
+| **OAuth providers** | `github-copilot`, `gitlab` use OAuth — cannot be re-pointed to local proxy. | Excluded from overlay automatically. |
+| **Gemini via Zen** | Path mismatch: `/v1/models/` vs proxy's `/v1beta/models/` (3/45 Zen models). Requests still succeed through catch-all passthrough but without Gemini-specific compression. | Use direct Google provider instead. |
+| **APIs without `/v1` prefix** | DeepSeek's native endpoint is `/chat/completions` (no `/v1`). Proxy appends `/v1/chat/completions`. DeepSeek accepts both — not all providers do. | Documented in `_KNOWN_UPSTREAMS`. |
+| **MiniMax providers** | `minimax`, `minimax-coding-plan`, `minimax-cn-coding-plan` in auth.json have no known upstream defaults. | Add `baseURL` in `opencode.json` or contribute to `_KNOWN_UPSTREAMS`. |
+
+### Compression
+
+| Limitation | Detail |
+|------------|--------|
+| **Warm-up period** | Compression shows 0% savings for the first 2-3 turns. The proxy needs to stabilize conversation context before compressing aggressively. |
+| **Small messages** | Single-turn calls (like `"say hi"`) are too small to compress meaningfully. Savings visible on multi-turn sessions with 10K+ token context. |
+| **Strategy distribution** | `text` and `html` dominate early sessions. `code_aware` and `kompress` increase with sustained use. |
+
+### Dependencies
+
+| Dependency | Required for | Installed via |
+|------------|-------------|--------------|
+| `commentjson` | Persistent install (`apply`, `init`) | `pip install headroom-ai[reports]` |
+| Standard library only | Transient wrap (`OPENCODE_CONFIG_CONTENT`) | No extras needed |
+
+## Troubleshooting
+
+### "Authentication Fails" or "Incorrect API key"
+
+The proxy is forwarding your provider's API key to the wrong upstream. Check:
+
+1. **Which command did you use?** If `headroom init`, all providers share port 8787 → one upstream. The proxy forwards every key to that upstream.
+2. **Fix**: use `headroom wrap opencode` instead. It starts one proxy per upstream so each provider's key reaches the correct API.
+3. **Or**: restart the proxy with your provider's upstream:
+   ```bash
+   pkill -f "headroom proxy"
+   OPENAI_TARGET_API_URL=https://api.deepseek.com headroom proxy --port 8787 &
+   ```
+
+### "No headroom proxy running"
+
+The proxy is not running on any port. Start it:
+```bash
+headroom wrap opencode              # auto-starts + auto-stops
+# or
+headroom proxy --port 8787 &        # manual, stays running
+```
+
+### Savings showing 0%
+
+Normal for the first 2-3 turns. Compression kicks in once conversation context stabilizes (3+ turns, 10K+ tokens). Check again after using opencode for a few minutes.
+
+### Port conflict (address already in use)
+
+```bash
+lsof -i :8787                  # find what's on the port
+pkill -f "headroom proxy"      # kill old proxy
+```
 
 ## Verifying Headroom Is Active
 

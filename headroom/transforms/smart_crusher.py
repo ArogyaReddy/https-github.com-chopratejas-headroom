@@ -267,10 +267,11 @@ class SmartCrusher(Transform):
         # the flag is honored, that override would actively suppress
         # markers + store writes for every caller.
         #
-        # Scope: gates ONLY the row-drop sentinel path. Stage-3c.2
-        # opaque-string CCR substitutions still emit always — they have
-        # no Python equivalent and no production caller has asked for
-        # them to be suppressed.
+        # Scope: gates EVERY CCR marker path — the row-drop sentinel AND
+        # the opaque-blob substitutions in the lossless compactor /
+        # document walker. With the gate off, opaque cells render inline
+        # instead of becoming `<<ccr:…>>` markers, so a fully marker-free
+        # output is achievable from the Python side too.
         if ccr_config is None:
             self._ccr_config = CCRConfig()
         else:

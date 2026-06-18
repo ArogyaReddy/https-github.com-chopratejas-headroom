@@ -12,6 +12,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from headroom import SmartCrusherConfig
+from headroom.config import CCRConfig
 from headroom.transforms.smart_crusher import SmartCrusher
 
 # ---------------------------------------------------------------------------
@@ -122,6 +123,33 @@ class TestRecursionDepthLimit:
         result, was_modified, info = crusher._smart_crush_content(content)
         parsed = json.loads(result)
         assert isinstance(parsed, list)
+
+
+class TestOpaqueMarkerGate:
+    """`enable_ccr_marker` must gate the opaque-blob path too.
+
+    Before the fix, `enable_ccr_marker` (driven by `CCRConfig.enabled` /
+    `inject_retrieval_marker`) gated only the row-drop sentinel; opaque
+    string cells over `opaque_min_bytes` still emitted
+    `<<ccr:HASH,kind,size>>` markers unconditionally, so no configuration
+    could produce a marker-free prompt.
+    """
+
+    def test_disabled_ccr_suppresses_opaque_markers(self) -> None:
+        crusher = SmartCrusher(
+            ccr_config=CCRConfig(enabled=False, inject_retrieval_marker=False)
+        )
+        rows = [{"path": "a.py", "line": i, "content": "x" * 300} for i in range(10)]
+        out = crusher.crush(json.dumps(rows))
+        assert "<<ccr:" not in out.compressed
+
+    def test_default_ccr_still_emits_opaque_markers(self) -> None:
+        # Gate is opt-out: the default config keeps emitting markers so
+        # offloaded blobs stay retrievable.
+        crusher = SmartCrusher()
+        rows = [{"path": "a.py", "line": i, "content": "x" * 300} for i in range(10)]
+        out = crusher.crush(json.dumps(rows))
+        assert "<<ccr:" in out.compressed
 
 
 # Stage 3c.1 lockstep bug-fix tests previously lived here; they probed

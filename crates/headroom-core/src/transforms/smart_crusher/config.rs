@@ -75,10 +75,12 @@ pub struct SmartCrusherConfig {
     /// so either off-switch on the Python side disables the gate.
     /// Default `true` — preserves prior behavior.
     ///
-    /// Scope: gates only the `crush_array` row-drop path. Stage-3c.2
-    /// opaque-string CCR substitutions (in `walker::process_value`)
-    /// still emit always; they have no Python equivalent and no
-    /// production caller has asked for them to be suppressed.
+    /// Scope: gates EVERY CCR marker path. The `crush_array` row-drop
+    /// sentinel, the opaque-blob substitutions in the lossless
+    /// compactor / document walker, and the top-level opaque-string
+    /// path in `process_string` all honor this flag — when `false`,
+    /// opaque cells render inline and no `<<ccr:…>>` text is emitted,
+    /// so a fully marker-free / lossless-only prompt is achievable.
     pub enable_ccr_marker: bool,
     /// Compaction heuristic: a field is "core" if it appears in at
     /// least this fraction of rows. Mirrors

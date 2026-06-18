@@ -18,7 +18,9 @@ use std::collections::BTreeMap;
 use headroom_core::signals::{
     ImportanceCategory, ImportanceContext, KeywordDetector, KeywordRegistry, LineImportanceDetector,
 };
-use headroom_core::transforms::smart_crusher::compaction::DocumentCompactor;
+use headroom_core::transforms::smart_crusher::compaction::{
+    ClassifyConfig, CompactConfig, DocumentCompactor,
+};
 use headroom_core::transforms::smart_crusher::{
     CrushResult as RustCrushResult, SmartCrusher as RustSmartCrusher,
     SmartCrusherConfig as RustSmartCrusherConfig,
@@ -850,7 +852,13 @@ impl PySmartCrusher {
         py.allow_threads(|| {
             let parsed: serde_json::Value = serde_json::from_str(&doc_json)
                 .unwrap_or_else(|e| panic!("doc_json must be JSON: {e}"));
-            let mut dc = DocumentCompactor::new();
+            let mut dc = DocumentCompactor::new().with_config(CompactConfig {
+                classify: ClassifyConfig {
+                    emit_opaque_markers: self.inner.config.enable_ccr_marker,
+                    ..ClassifyConfig::default()
+                },
+                ..CompactConfig::default()
+            });
             if let Some(store) = self.inner.ccr_store() {
                 dc = dc.with_ccr_store(store.clone());
             }

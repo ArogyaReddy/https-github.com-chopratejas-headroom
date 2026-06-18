@@ -4430,6 +4430,12 @@ def opencode(
     next_port = port
     for prov_name, upstream_url in sorted(upstreams.items()):
         if upstream_url not in unique_upstreams:
+            # Skip ports already in use by another headroom proxy
+            # (e.g. claude running on 8787). This allows concurrent
+            # claude + opencode sessions without port conflicts.
+            while _check_proxy(next_port):
+                click.echo(f"  port {next_port} in use — skipping")
+                next_port += 1
             unique_upstreams[upstream_url] = next_port
             next_port += 1
         port_map[prov_name] = unique_upstreams[upstream_url]

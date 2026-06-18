@@ -267,3 +267,48 @@ def test_wrap_opencode_sets_agent_type(
 
     assert result.exit_code == 0
     assert captured["agent_type"] == "opencode"
+
+
+# ---------------------------------------------------------------------------
+# Port conflict detection
+# ---------------------------------------------------------------------------
+
+
+def test_wrap_opencode_skips_occupied_port(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When port 8787 is in use, opencode starts from the next available port."""
+    captured_port_map: dict[str, object] = {}
+
+    def fake_build_env(port_map, environ=None, project=None):
+        captured_port_map["port_map"] = port_map
+        content = json.dumps(
+            {"provider": {n: {"options": {"baseURL": f"http://127.0.0.1:{p}/v1"}} for n, p in port_map.items()}},
+            separators=(",", ":"),
+        )
+        return dict(environ or {}), [f"<{len(content)} bytes>"]
+
+    monkeypatch.setattr("headroom.cli.wrap.shutil.which", lambda _: "/usr/bin/opencode")
+    monkeypatch.setattr("headroom.cli.wrap._launch_tool", lambda **kw: None)
+    monkeypatch.setattr("headroom.cli.wrap._start_proxy", lambda *a, **kw: _FakePopen())
+    # Simulate port 8787 already occupied (claude running)
+    monkeypatch.setattr("headroom.cli.wrap._check_proxy", lambda p: p == 8787)
+    monkeypatch.setattr(
+        "headroom.providers.opencode.build_launch_env", fake_build_env,
+    )
+    monkeypatch.setattr(
+        "headroom.providers.opencode.build_provider_upstream_map",
+        lambda: {
+            "anthropic": "https://api.anthropic.com/v1",
+            "deepseek": "https://api.deepseek.com",
+        },
+    )
+
+    result = runner.invoke(main, ["wrap", "opencode", "--no-rtk"])
+
+    assert result.exit_code == 0
+    port_map = captured_port_map.get("port_map", {})
+    assert isinstance(port_map, dict), f"Expected dict, got {type(port_map)}"
+    # Port 8787 is occupied — all assigned ports should be >= 8788
+    for name, port_val in port_map.items():
+        assert port_val >= 8788, f"{name} assigned port {port_val}, expected >= 8788 (8787 occupied)"

@@ -164,7 +164,7 @@ impl SmartCrusher {
             min_buckets: config.compaction_min_buckets,
             max_buckets: config.compaction_max_buckets,
             classify: ClassifyConfig {
-                emit_opaque_markers: config.enable_ccr_marker,
+                emit_opaque_markers: config.enable_ccr_marker && !config.lossless_only,
                 ..ClassifyConfig::default()
             },
             ..CompactConfig::default()
@@ -200,7 +200,8 @@ impl SmartCrusher {
     /// fallback/error policy. `"csv-schema"` is equivalent to `new`.
     pub fn with_compaction_format(config: SmartCrusherConfig, format_name: &str) -> Option<Self> {
         let mut stage = CompactionStage::from_format_name(format_name)?;
-        stage.config.classify.emit_opaque_markers = config.enable_ccr_marker;
+        stage.config.classify.emit_opaque_markers =
+            config.enable_ccr_marker && !config.lossless_only;
         Some(
             SmartCrusherBuilder::new(config)
                 .with_default_oss_setup()
@@ -603,7 +604,7 @@ impl SmartCrusher {
         // Gated by `enable_ccr_marker`: with markers off the blob stays
         // inline, matching the lossless-table path.
         let cfg = ClassifyConfig {
-            emit_opaque_markers: self.config.enable_ccr_marker,
+            emit_opaque_markers: self.config.enable_ccr_marker && !self.config.lossless_only,
             ..ClassifyConfig::default()
         };
         if let CellClass::Opaque(kind) = classify_cell(&Value::String(s.to_string()), &cfg) {
@@ -690,6 +691,24 @@ impl SmartCrusher {
                     };
                 }
             }
+        }
+
+        // ── Strict lossless-only mode ──
+        //
+        // The lossless attempt above either shipped or didn't. Either way
+        // `lossless_only` forbids the lossy row-drop fallback: dropping
+        // rows needs a CCR marker to stay recoverable, and the whole
+        // point of this mode is a marker-free, byte-recoverable result.
+        // Leave the array uncompacted instead.
+        if self.config.lossless_only {
+            return CrushArrayResult {
+                items: items.to_vec(),
+                strategy_info: "lossless_only:uncompacted".to_string(),
+                ccr_hash: None,
+                dropped_summary: String::new(),
+                compacted: None,
+                compaction_kind: None,
+            };
         }
 
         // ── Lossy path: compress inline + cache full original via CCR ──
@@ -1716,6 +1735,64 @@ mod tests {
         assert!(
             rendered_on.contains("<<ccr:"),
             "default should still emit the opaque marker: {rendered_on}"
+        );
+    }
+
+    // ---------- lossless_only mode (PR part 2) ----------
+
+    #[test]
+    fn lossless_only_leaves_array_uncompacted_instead_of_dropping() {
+        // When the lossless table can't win (forced via ratio 0.99),
+        // lossless_only must NOT fall through to the lossy row-drop path.
+        // The array passes through untouched, so it is marker-free and
+        // byte-recoverable (every original row is preserved verbatim).
+        let rows: Vec<Value> = (0..50)
+            .map(|i| json!({"path": "a.py", "line": i, "content": "x".repeat(300)}))
+            .collect();
+
+        let crusher = SmartCrusher::new(SmartCrusherConfig {
+            lossless_min_savings_ratio: 0.99, // force the would-be-lossy path
+            lossless_only: true,
+            ..SmartCrusherConfig::default()
+        });
+        let result = crusher.crush_array(&rows, "", 1.0);
+
+        assert_eq!(result.items, rows, "lossless_only must not drop rows");
+        assert!(result.ccr_hash.is_none(), "no hash under lossless_only");
+        assert!(
+            result.dropped_summary.is_empty(),
+            "no drop sentinel under lossless_only: {:?}",
+            result.dropped_summary
+        );
+        assert!(
+            result.compacted.is_none(),
+            "nothing shipped, nothing dropped"
+        );
+    }
+
+    #[test]
+    fn lossless_only_inlines_opaque_blobs_when_table_ships() {
+        // When the lossless table DOES win, opaque cells render inline
+        // (no marker) because lossless_only suppresses opaque offload.
+        let rows: Vec<Value> = (0..10)
+            .map(|i| json!({"path": "a.py", "line": i, "content": "x".repeat(300)}))
+            .collect();
+        let crusher = SmartCrusher::new(SmartCrusherConfig {
+            lossless_min_savings_ratio: 0.0, // table ships
+            lossless_only: true,
+            ..SmartCrusherConfig::default()
+        });
+        let rendered = crusher
+            .crush_array(&rows, "", 1.0)
+            .compacted
+            .expect("table should ship at ratio 0.0");
+        assert!(
+            !rendered.contains("<<ccr:"),
+            "opaque marker leaked under lossless_only: {rendered}"
+        );
+        assert!(
+            rendered.contains(&"x".repeat(300)),
+            "blob should be inline under lossless_only: {rendered}"
         );
     }
 }

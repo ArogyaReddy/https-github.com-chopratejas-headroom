@@ -216,3 +216,61 @@ If the SDK signs the request before sending to the proxy, the proxy will see a S
 ## Rollback
 
 Set `--enable-bedrock-native=false` to unmount all Bedrock routes; the catch-all proxy then forwards Bedrock requests unchanged to `--upstream`. This is an emergency rollback only — without SigV4 re-signing, the catch-all path will fail closed unless the upstream is itself a Bedrock-aware proxy (e.g., the Python LiteLLM converter on a different port).
+
+## Pluggable Bedrock client (Python proxy)
+
+The Python proxy also offers a way to inject a custom
+`boto3` `bedrock-runtime` client at startup. This is most useful when
+you want STS credentials to refresh *transparently* without restarting
+the proxy every hour (e.g. via `boto3-refresh-session`), or when you
+need to use a custom auth flow the default env-based client cannot
+express.
+
+### Usage
+
+Pass a `module:function` spec via `--bedrock-client-hook` (or
+`HEADROOM_BEDROCK_CLIENT_HOOK`). The function must accept the
+configured AWS region as its only positional argument and return a
+`boto3` `bedrock-runtime` client (or `None` to fall back to the
+default env-based client).
+
+```sh
+pip install boto3-refresh-session
+headroom proxy \
+  --backend bedrock \
+  --region ap-northeast-1 \
+  --bedrock-client-hook headroom.extras.bedrock_refresh:make_client
+```
+
+A reference implementation lives in
+[`headroom/extras/bedrock_refresh.py`](./headroom/extras/bedrock_refresh.py)
+and is included in the repo as a copy-paste starting point.
+
+### Contract
+
+* The factory is invoked **once** at proxy startup, not per request.
+  The returned client is reused for every litellm call.
+* The client is passed to litellm via the `aws_bedrock_client` kwarg.
+  litellm uses it for SigV4 signing and falls back to per-call
+  `aws_access_key_id`/`aws_secret_access_key` if a method fails.
+* The factory may return `None` to opt out of the hook for the current
+  region (e.g. a hook that only supports one of several regions).
+  Headroom will then use the default env-based client for that region.
+* If the returned object does not expose `converse` / `invoke_model`,
+  Headroom refuses to start and prints a clear error.
+
+### When to use this
+
+* You run the proxy for more than ~50 minutes per session and rely on
+  STS-assumed-role credentials.
+* You need to swap auth backends (custom OIDC, IAM Roles Anywhere,
+  Cognito, etc.) without forking Headroom.
+* You want the proxy to survive a credential rotation without a
+  service restart.
+
+### When NOT to use this
+
+* You only use long-term IAM user access keys (no STS rotation).
+* You are using `--backend anthropic` (the OpenAI-compatible
+  passthrough) or `--backend anyllm` (handled by a different
+  transport). This hook only affects the LiteLLM `bedrock` backend.
